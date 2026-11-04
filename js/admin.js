@@ -7,6 +7,7 @@
    ===================================================================== */
 
 function seedReports() {
+  if (!CONFIG.demo) return [];
   return [
     { id: 'rp-seed1', kind: 'message', targetId: null, reason: 'Scam or asking for money', alias: 'QuickVisa99', at: now() - 3 * H, status: 'open',
       snapshot: { messages: [{ body: 'I can process your visa and admission in 2 weeks. Pay the registration fee to this account and send your passport scan.', at: now() - 4 * H }] } },
@@ -17,6 +18,7 @@ function seedReports() {
 /* deterministic synthetic aggregates (demo). Production: server-side views. */
 const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 function adminData() {
+  if (!CONFIG.demo) return null;
   const r = rng(42 + (UI.admSeed || 0)), days = 30;
   const signups = Array.from({ length: days }, (_, i) => Math.round(28 + i * 1.1 + r() * 22 + (i % 7 === 5 ? 14 : 0)));
   const created = signups.map(v => Math.round(v * (2.2 + r())));
@@ -40,6 +42,7 @@ function barsSVG(series, colors, labels) {
    then normalised title; returns counts per status and per week only, never per-user rows. */
 const normTitle = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\b(the|of|and|for|20\d\d|programme|program)\b/g, ' ').replace(/\s+/g, ' ').trim();
 function trackingData() {
+  if (!CONFIG.demo) return [];
   const r = rng(7 + (UI.admSeed || 0));
   const map = new Map();
   const add = (key, name, org, category, linked) => { if (!map.has(key)) map.set(key, { key, name, org, category, linked, n: 0, st: Object.fromEntries(STATUSES.map(([k]) => [k, 0])), new7: 0, prev7: 0 }); return map.get(key); };
@@ -57,6 +60,7 @@ function trackingData() {
   return [...map.values()];
 }
 function seedRow(e, n, r, mix) {
+  if (!CONFIG.demo) return ;
   e.n += n; let left = n;
   STATUSES.forEach(([k], i) => { const v = i === STATUSES.length - 1 ? left : Math.min(left, Math.round(n * mix[k] * (.7 + r() * .6))); e.st[k] += v; left -= v; });
   e.new7 += Math.round(n * (.05 + r() * .18)); e.prev7 += Math.round(n * (.05 + r() * .14));

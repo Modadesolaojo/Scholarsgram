@@ -2,16 +2,18 @@
 // Run: npx playwright test tests/smoke.spec.js
 // Adapt selectors when porting to the production app.
 const { test, expect } = require('@playwright/test');
-const path = require('path');
-const URL = 'file://' + path.resolve(__dirname, '../index.html');
+const { serve } = require('./serve.cjs');
+const URL = 'http://localhost/?demo=1';
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, context }) => {
+  await serve(context);
   await page.goto(URL);
   await page.evaluate(() => localStorage.clear());
   await page.goto(URL);
   await page.click('.ld-cta [data-action="land-start"]');
   await page.fill('#ldName', 'Tester');
   await page.check('#ldConsent');
+  await page.check('#ldSample');
   await page.click('[data-action="land-go"]');
   await expect(page.locator('#landing')).toHaveCount(0);
 });

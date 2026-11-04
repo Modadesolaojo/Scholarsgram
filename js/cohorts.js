@@ -16,6 +16,7 @@ const kIcon = k => I[KIND_ICON[k]];
 
 /* ---------- seed (demo only) ---------- */
 function seedCohorts() {
+  if (!CONFIG.demo) return { me: null, opps: [], posts: [], journey: {}, notifs: [], incoming: [], pulse: [], suspended: [], sort: 'ahead', typeFilter: 'all', cSort: 'best', dm: seedDM() };
   const o = (id, type, name, org, cycle, days, dist) => ({ id, type, name, org, cycle, deadline: now() + days * D, dist });
   const opps = [
     o('mcf-edinburgh', 'scholarship', 'Mastercard Foundation Scholars', 'University of Edinburgh', '2027', 21, [420, 610, 380, 90, 12]),
@@ -60,6 +61,7 @@ function seedCohorts() {
   return { me: null, opps, posts, journey: {}, notifs: [], incoming: [], pulse: [], suspended: [], sort: 'ahead', typeFilter: 'all', cSort: 'best', dm: seedDM() };
 }
 function seedDM() {
+  if (!CONFIG.demo) return { receipts: true, blocked: [], convs: [] };
   const m = (from, body, minsAgo, extra = {}) => ({ id: uid(), from, body, at: now() - minsAgo * MIN, status: 'seen', reactions: {}, ...extra });
   return { receipts: true, blocked: [], convs: [
     { id: 'cv-owl', peer: 'SteadyOwl14', status: 'active', context: 'mcf-edinburgh', muted: false, lastReadAt: now() - 160 * MIN, messages: [
@@ -306,6 +308,7 @@ function cohortsGate() {
     </section>`;
 }
 function renderCohorts(r) {
+  if (!CONFIG.demo) { $('#main').innerHTML = cohortsGate() + '<p class="note" role="status">' + SHARED_UNAVAILABLE + '</p>'; return; }
   const m = $('#main');
   if (signedIn() && S.me && !S.account.adultConfirmed) { m.innerHTML = cohortsGate(); if (!modalOpen()) adultModal(); return; }
   if (!signedIn() || !S.me) { m.innerHTML = cohortsGate(); if (signedIn() && !S.me && !modalOpen() && !UI.obShown) { UI.obShown = true; onboarding(); } return; }
@@ -672,6 +675,7 @@ FORMS.cohort = () => {
 const LINES = { ahead: ['Been exactly here. Focus on the one thing they actually score.', 'From one stage ahead: it gets clearer once you submit. Keep going.', 'Happy to share what worked for me. Ask anything.'],
   same: ['Same stage, same stress. Rooting for you.', 'Following. I have the same question.'], any: ['This is really useful, thank you.', 'Would love an update when you hear back!'] };
 function simReply(postId, parentId, delay) {
+  if (!CONFIG.demo) return ;
   const alias = genAlias();
   setTimeout(() => { if (!post(postId)) return; UI.typing = { postId, alias }; if (route().v === 'post' && route().id === postId && !busyTyping()) render();
     setTimeout(() => { const p = post(postId); UI.typing = null; if (!p) return;
@@ -683,6 +687,7 @@ function simReply(postId, parentId, delay) {
 }
 const DM_LINES = ['That makes sense. How far along are you with it?', 'Happy to help. Send it over when you\'re ready.', 'I had the same worry last cycle. It worked out.', 'Good luck! Keep me posted.', 'Yes, do that. Keep it specific.'];
 function simPeer(id) {
+  if (!CONFIG.demo) return ;
   if (UI.dmPending[id]) return; UI.dmPending[id] = true;
   const setStatus = st => { const c = dm.conv(id); if (!c) return; c.messages.forEach(m => { if (m.from === '@me' && m.status !== 'seen') m.status = st; }); persist(); dmRefresh(); };
   setTimeout(() => setStatus('delivered'), 900);
@@ -695,6 +700,7 @@ function simPeer(id) {
     dmRefresh(); }, 6000 + Math.random() * 2500);
 }
 function simRequest(id) {
+  if (!CONFIG.demo) return ;
   setTimeout(() => { const c = dm.conv(id); if (!c || c.status !== 'request_out') return;
     c.status = 'active'; c.messages.forEach(m => { if (m.from === '@me') m.status = 'delivered'; }); persist(); toast(`${c.peer} accepted your message request`, 'check');
     const r = route(); if (r.v === 'messages' && r.id === id && !busyTyping()) render(); else dmRefresh(); simPeer(id); }, 7000);
@@ -702,6 +708,7 @@ function simRequest(id) {
 const LIVE = [['Question', 'Anyone heard back yet?', 'Portal still says "under review". Is that normal at this point?'], ['Debrief', 'Quick debrief while it\'s fresh', 'Mostly motivation and one technical question. Be ready to explain your project in 2 minutes.'],
   ['Advice', 'Don\'t leave referee requests to the last week', 'Two of mine took 10 days. Send the request with your CV and a one-paragraph summary.']];
 function cohortTick() {
+  if (!CONFIG.demo) return ;
   if (!CONFIG.demo || !signedIn() || !S.me || document.hidden) return;
   const ids = joinedIds(), pool = ids.length ? ids : S.opps.map(o => o.id), r = Math.random(), v = route();
   if (r < .25 && S.incoming.length < 4) { const id = pick(pool), [kind, title, body] = pick(LIVE), ms = myStage(id) ?? 1;

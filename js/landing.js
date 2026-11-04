@@ -21,7 +21,7 @@ function landingHTML(step) {
       <h2 id="askT" style="margin-top:14px">What should we call you?</h2>
       <p class="sub" style="font-size:15px;margin:0">Optional. It's only shown to you, on your tracker.</p>
       <input id="ldName" class="field" maxlength="40" placeholder="First name" autocomplete="given-name" aria-labelledby="askT" data-enter="land-go">
-      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="ldSample" checked> Load sample applications to explore</label>
+      ${CONFIG.demo ? '<label class="toggle" style="margin-top:14px"><input type="checkbox" id="ldSample"> Load sample applications to explore</label>' : ''}
       <label class="toggle consent" style="margin-top:10px"><input type="checkbox" id="ldConsent" data-change="ld-consent"> <span>I've read <a href="#/legal/data" data-action="legal" data-doc="data">how ScholarsGram handles my data</a>.</span></label>
       <div class="err" id="ldErr" role="alert"></div>
       <div class="row"><button type="button" class="chrome-btn" data-action="land-go">Start tracking${I.chev}</button>
@@ -50,9 +50,9 @@ function landingHTML(step) {
       <div class="ld-stage" id="ldStage" aria-hidden="true">
                 <div class="goo" id="ldGoo"></div><div id="ldSpec"></div>
         <div class="ld-msc">${mascotSVG({ size: 120, mood: step === 'ask' ? 'happy' : 'wave' })}</div>
-        <div class="gcard gc1 c-brand"><div class="k">${I.tracker}Tracker</div><div class="t">MSc Sustainable Energy</div><div class="bar c-brand"><i style="width:72%;background:var(--c)"></i></div><div class="r"><span>Pipeline 72%</span><span class="due soon">5 days left</span></div></div>
-        <div class="gcard gc2 c-rose"><div class="k">${I.live}Hub · live</div><div class="t">Essay clinic: leadership prompts</div><div class="r"><span class="live-pill">Live now</span><span>142 joined</span></div></div>
-        <div class="gcard gc3 c-violet"><div class="k">${I.cohorts}Cohorts</div><div class="t">"Pick one decision, give a number."</div><div class="r"><span class="stage s3">Interview</span><span class="ahead">1 step ahead</span></div></div>
+        <div class="gcard gc1 c-brand"><div class="k">${I.tracker}Tracker</div><div class="t">${CONFIG.demo ? 'MSc Sustainable Energy' : 'Your applications'}</div><div class="bar c-brand"><i style="width:${CONFIG.demo ? 72 : 0}%;background:var(--c)"></i></div><div class="r"><span>${CONFIG.demo ? 'Pipeline 72%' : 'Ready when you are'}</span><span class="due soon">${CONFIG.demo ? '5 days left' : ''}</span></div></div>
+        <div class="gcard gc2 c-rose"><div class="k">${I.live}Hub${CONFIG.demo ? ' · live' : ''}</div><div class="t">${CONFIG.demo ? 'Essay clinic: leadership prompts' : 'Reviewed opportunities'}</div><div class="r"><span class="live-pill">${CONFIG.demo ? 'Live now' : 'Opening soon'}</span><span>${CONFIG.demo ? '142 joined' : ''}</span></div></div>
+        <div class="gcard gc3 c-violet"><div class="k">${I.cohorts}Cohorts</div><div class="t">${CONFIG.demo ? '"Pick one decision, give a number."' : 'Apply alongside others'}</div><div class="r"><span class="stage s3">${CONFIG.demo ? 'Interview' : 'Opening soon'}</span><span class="ahead">${CONFIG.demo ? '1 step ahead' : ''}</span></div></div>
       </div>
     </section>
     ${step === 'ask' ? '' : `
@@ -168,14 +168,14 @@ function needConsent() {
 }
 function finishLanding(name, sample) {
   S.consent = { data: LEGAL_VERSION, at: now() };
-  S.guestName = (name || '').trim().slice(0, 40); S.apps = sample ? seedApps() : []; S.started = true; persist();
+  S.guestName = (name || '').trim().slice(0, 40); if (CONFIG.demo && sample && !S.apps.length) S.apps = seedApps(); S.started = true; persist();
   hideLanding(() => { nav('#/tracker'); render(); toast(S.guestName ? `Welcome, ${S.guestName}` : 'Welcome to ScholarsGram', 'sparkle'); });
 }
 Object.assign(ACTIONS, {
   'land-start': () => showLanding('ask'),
   'land-go': () => { if (!needConsent()) finishLanding($('#ldName')?.value || '', !!$('#ldSample')?.checked); },
   'land-skip': () => { if (!needConsent()) finishLanding('', !!$('#ldSample')?.checked); },
-  'land-signin': () => { S.started = true; S.apps = []; persist();  /* consent is collected in the sign-up form */ hideLanding(() => { render(); openAccount('login'); }); }
+  'land-signin': () => { S.started = true; persist();  /* consent is collected in the sign-up form */ hideLanding(() => { render(); openAccount('login'); }); }
 });
 
 CHANGES['ld-consent'] = el => { if (el.checked) $('#ldErr').textContent = ''; };

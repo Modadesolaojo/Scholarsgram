@@ -85,8 +85,29 @@ window.addEventListener('hashchange', () => {
 });
 window.addEventListener('storage', e => { if (e.key === STORE) { loadState(); render(); } });   // multi-tab sync
 
+/* Shared-service seams remain unavailable until real server calls replace them.
+   Guard registries as well as views: hidden buttons and direct hashes are not gates. */
+function guardUnavailableServices() {
+  if (CONFIG.demo) return;
+  const unavailable = () => { toast(SHARED_UNAVAILABLE, 'lock'); return false; };
+  const communityActions = new Set(["report","post","cohort","unblock","share-dm","share-pick","react","help-c","compose","profile","sort","disc-type","room-stage","csort","menu","save","hide","delete","share","quick-join","join","leave","stage","outcome","new-cohort","load-new","collapse","reply","cancel-reply","focus-comment","realias","dm","comment","nm-q","sh-q","adult-ok"]);
+  const needsService = k => communityActions.has(k) || /^(auth-|acct-|c-|dm-|adm-|fb-|flag-|beta-|lib-|alias-|photo-)/.test(k)
+    || ['hub-submit', 'hub-withdraw', 'story-feature', 'sk-share', 'sl-share', 'sel-share', 'sv-feedback'].includes(k);
+  for (const registry of [ACTIONS, FORMS, CHANGES, INPUTS]) {
+    for (const k of Object.keys(registry)) {
+      if (needsService(k) && k !== 'acct-mode') registry[k] = unavailable;
+    }
+  }
+  // Direct data-layer invocation cannot produce a fake acknowledgement either.
+  const reject = () => { throw new Error(SHARED_UNAVAILABLE); };
+  Object.keys(api).forEach(k => { api[k] = reject; });
+  for (const k of ['start', 'send', 'edit', 'unsend', 'react', 'markRead', 'accept',
+    'decline', 'block', 'unblock', 'mute', 'remove', 'report']) dm[k] = reject;
+}
+guardUnavailableServices();
+
 /* boot */
 loadState();
 render();
 finishSplash();
-setInterval(cohortTick, 15000);
+if (CONFIG.demo) setInterval(cohortTick, 15000);

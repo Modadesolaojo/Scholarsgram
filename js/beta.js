@@ -20,6 +20,7 @@ const betaTag = f => `<span class="beta-tag">Beta</span><button type="button" cl
 const libVisible = () => betaOn('library');
 
 function seedLibrary() {
+  if (!CONFIG.demo) return [];
   const d = (id, type, application, category, year, outcome, interview, notes, text, extra = {}) => ({ id, owner: 'member-' + id, type, application, category, year, outcome, interview, notes, text, fileName: application.replace(/\W+/g, '-').toLowerCase() + '.txt',
     status: 'approved', showInLibrary: true, trainAI: true, consentA: now() - 30 * D, consentB: now() - 30 * D, createdAt: now() - 30 * D, reports: 0, ...extra });
   return [

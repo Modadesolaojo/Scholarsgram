@@ -22,7 +22,7 @@ function showWelcome() {
     </div>
     <label class="lbl" for="wcName" style="text-align:left">What should we call you? <span class="opt">optional</span></label>
     <input id="wcName" class="field" name="name" maxlength="40" placeholder="First name" autocomplete="given-name">
-    <label class="toggle" style="margin-top:12px"><input type="checkbox" name="sample" checked> Load sample applications to explore</label>
+    ${CONFIG.demo ? '<label class="toggle" style="margin-top:12px"><input type="checkbox" name="sample"> Load sample applications to explore</label>' : ''}
     <button type="submit" class="btn btn-primary btn-block" style="margin-top:20px;height:44px">Start tracking</button>
     <button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="wc-account">Sign in or create account</button>
     <p class="note" style="justify-content:center;margin-top:16px">${I.device}<span>No account needed · Guest data stays on this device</span></p>
@@ -30,13 +30,13 @@ function showWelcome() {
   setTimeout(() => $('#wcName')?.focus(), 50);
 }
 FORMS.welcome = f => {
-  S.guestName = f.name.value.trim().slice(0, 40); S.apps = f.sample.checked ? seedApps() : []; S.started = true; persist();
+  S.guestName = f.name.value.trim().slice(0, 40); if (CONFIG.demo && f.sample?.checked && !S.apps.length) S.apps = seedApps(); S.started = true; persist();
   closeModal(); toast(S.guestName ? `Welcome, ${S.guestName}` : 'Welcome to ScholarsGram', 'sparkle'); nav('#/tracker');
 };
 
 function openAccount(mode) { acctMode = mode || (signedIn() ? 'account' : 'login'); drawAccount(); }
 function drawAccount() {
-  const a = S.account, M = acctMode;
+  const a = S.account, M = !CONFIG.demo && !['login', 'signup', 'forgot', 'reset'].includes(acctMode) ? 'login' : acctMode;
   const head = t => `<div class="m-head"><h3 id="acT">${t}</h3>${xBtn}</div>`;
   const tabs = `<div class="seg auth-tabs" role="tablist"><button type="button" role="tab" class="${M === 'login' ? 'on' : ''}" aria-selected="${M === 'login'}" data-action="acct-mode" data-m="login">Log in</button><button type="button" role="tab" class="${M === 'signup' ? 'on' : ''}" aria-selected="${M === 'signup'}" data-action="acct-mode" data-m="signup">Create account</button></div>`;
   const demo = CONFIG.demo ? `<div class="demo-box"><b>Prototype only.</b> Any email and an 8+ character password works. Or jump straight in:
@@ -68,6 +68,11 @@ function drawAccount() {
       <div class="err" id="acErr" role="alert"></div><button type="submit" class="btn btn-primary btn-block" style="height:42px">Set new password</button></form>`;
   else body = accountPanel(a);
   modal(`<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="acT">${head({ login: 'Sign in to ScholarsGram', signup: 'Create your ScholarsGram account', forgot: 'Reset password', sent: 'Reset password', reset: 'New password' }[M] || 'Account')}${body}</div>`);
+  if (!CONFIG.demo) {
+    const body = $('#modalRoot .m-body');
+    body.insertAdjacentHTML('afterbegin', '<p class="note" role="status">' + SHARED_UNAVAILABLE + '</p>');
+    $$('#modalRoot button[type="submit"]').forEach(b => { b.disabled = true; });
+  }
   setTimeout(() => $('#acEmail, #pw-p1')?.focus(), 30);
 }
 function accountPanel(a) {
@@ -95,6 +100,7 @@ function accountPanel(a) {
       ${CONFIG.demo ? `<button type="button" class="link-btn" data-action="acct-reset">Reset demo data</button>` : ''}</div></div>`;
 }
 function signInAs(email, { name = '', verified = true, role = 'member' } = {}) {
+  if (!CONFIG.demo) return false;
   S.account = { id: role === 'admin' ? 'acct-admin' : 'acct-demo', email, name: name || S.guestName || email.split('@')[0], verified, eligible: role === 'admin', role, createdAt: now() };
   S.started = true; S.hubSubs.forEach(s => { if (s.owner === 'guest') s.owner = S.account.id; }); persist();
 }

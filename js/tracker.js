@@ -31,6 +31,7 @@ const dueHTML = ts => `<span class="due ${dueClass(ts)}">${dueText(ts)}</span>`;
 
 /* ---------- sample data (welcome screen opt-in) ---------- */
 function seedApps() {
+  if (!CONFIG.demo) return [];
   const a = (title, org, category, status, priority, days, extra = {}) => ({
     id: uid(), title, org, category, status, priority, deadline: days == null ? null : now() + days * D,
     location: '', url: '', notes: '', createdAt: now() - 20 * D, updatedAt: now() - Math.random() * 5 * D, pipeline: null, ...extra

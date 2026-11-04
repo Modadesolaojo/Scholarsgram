@@ -26,6 +26,7 @@ const hubPublished = () => S.hubItems.filter(it => it.status === 'published' && 
 
 /* ---------- seed ---------- */
 function seedHubItems() {
+  if (!CONFIG.demo) return [];
   const it = (id, type, title, extra) => ({ id, type, title, org: '', location: '', description: '', deadline: null, eventAt: null, live: false, sourceUrl: '', regUrl: '', oppType: null, opp: null, status: 'published', createdAt: now() - 2 * D, ...extra });
   return [
     it('h-mcf', 'opportunity', 'Mastercard Foundation Scholars Program at Edinburgh', { org: 'University of Edinburgh', location: 'Edinburgh, UK', deadline: now() + 21 * D, oppType: 'scholarship', opp: 'mcf-edinburgh', sourceUrl: 'https://example.org/mcf-edinburgh', description: 'Fully funded master\'s study for young Africans with academic talent and a commitment to giving back. Covers tuition, living costs, travel and leadership programming.', createdAt: now() - 3 * D }),
@@ -43,6 +44,7 @@ function seedHubItems() {
   ];
 }
 function seedHubSubs() {
+  if (!CONFIG.demo) return [];
   const sub = (id, owner, type, status, f, extra = {}) => ({ id, owner, type, status, fields: { title: '', description: '', org: '', location: '', deadline: null, eventAt: null, live: false, sourceUrl: '', regUrl: '', oppType: '', opp: '', storyAbout: '', year: '', ...f }, createdAt: now() - 3 * D, updatedAt: now() - 2 * H, notes: [], history: [], submitter: 'Member #' + (1000 + hue(id) % 9000), ...extra });
   return [
     sub('sub-a', 'member-a', 'opportunity', 'pending', { title: 'Commonwealth Shared Scholarship 2027', org: 'UK universities', location: 'United Kingdom', deadline: now() + 50 * D, oppType: 'scholarship', sourceUrl: 'https://example.org/css', description: 'Master\'s scholarships for students from eligible Commonwealth countries who cannot otherwise afford to study in the UK.' }),
@@ -55,6 +57,7 @@ function seedHubSubs() {
 
 /* ---------- publish (called from Admin) ---------- */
 function publishSub(sub) {
+  if (!CONFIG.demo) return null;
   const f = sub.fields;
   const item = { id: 'pub-' + sub.id, subId: sub.id, type: sub.type, title: f.title, org: f.org, location: f.location, description: f.description,
     deadline: f.deadline, eventAt: f.eventAt, live: !!f.live, sourceUrl: f.sourceUrl, regUrl: f.regUrl, oppType: f.oppType || null, opp: f.opp || null,
@@ -271,6 +274,7 @@ function renderHubMine(r) {
 
 /* ---------- actions ---------- */
 function saveHubDraft(statusAfter) {
+  if (!CONFIG.demo && statusAfter && statusAfter !== 'draft') throw new Error(SHARED_UNAVAILABLE);
   readHubForm();
   const d = UI.hubDraft, owner = S.account ? S.account.id : 'guest';
   let rec = d.id && S.hubSubs.find(s => s.id === d.id);

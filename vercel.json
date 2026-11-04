@@ -1,0 +1,6 @@
+{
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "node tools/build_static.cjs",
+  "outputDirectory": "dist/site"
+}

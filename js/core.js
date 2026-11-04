@@ -74,12 +74,16 @@ const finePointer = matchMedia('(pointer: fine)').matches;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- config (Codex: wire to env / feature flags) ---------- */
+// Demo requires an explicit opt-in on loopback; deployment hosts always fail closed.
+const DEMO_ENABLED = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+  && new URLSearchParams(location.search).get('demo') === '1';
 const CONFIG = {
   features: { cohorts: true, dms: true, stories: true },
   dm: { editWindowMin: 15, maxLen: 4000, requestMessages: 1 },
   docs: { maxBytes: 15 * 1024 * 1024, accept: '.pdf,.doc,.docx,.txt,.png,.jpg,.jpeg' },
-  demo: true            // prototype-only behaviour: simulated peers, demo admin, fake auth
+  demo: DEMO_ENABLED     // production-safe without runtime or build configuration
 };
+Object.defineProperty(CONFIG, 'demo', { value: DEMO_ENABLED, writable: false, configurable: false });
 
 /* ---------- pseudonyms + avatars ---------- */
 const ADJ = ['Quiet', 'Bold', 'Curious', 'Midnight', 'Steady', 'Golden', 'Lucid', 'Brave', 'Gentle', 'Swift', 'Patient', 'Clever', 'Restless', 'Bright', 'Calm', 'Hidden', 'Wandering', 'Nimble', 'Stellar', 'Humble'];
@@ -225,11 +229,35 @@ function rollAliasUI(btn, aliasSel, avSel, done) {
 }
 
 /* ---------- state ---------- */
-const STORE = 'scholarsgram_v6';
+const STORE = CONFIG.demo ? 'scholarsgram_v6_dev_demo' : 'scholarsgram_v6';
 const STORE_V5 = 'scholarsgram_v5';           // v5 data is migrated once on first v6 load
 let S = null;
 let saveT;
-const persist = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { console.warn('Save failed', e); } }, 120); };
+// Keep unsupported legacy records on disk, but never render them as live service data.
+// Tracker records, pipelines, imports and IndexedDB documents are not filtered or reset.
+const SHARED_UNAVAILABLE = 'This feature is unavailable until Supabase is connected.';
+const REMOTE_FIELDS = ['account', 'cloud', 'me', 'opps', 'posts', 'journey', 'notifs',
+  'incoming', 'pulse', 'suspended', 'dm', 'hubItems', 'hubLog', 'reports', 'audit',
+  'photos', 'aliasHistory', 'reservedAliases', 'library', 'featured', 'flags', 'feedback',
+  'myPhoto', 'photoLog', 'sort', 'typeFilter', 'cSort'];
+let preservedRemote = {};
+let preservedSubs = [];
+function productionState(s) {
+  preservedRemote = {};
+  REMOTE_FIELDS.forEach(k => { if (Object.hasOwn(s, k)) preservedRemote[k] = s[k]; });
+  const subs = s.hubSubs || [];
+  const localDraft = x => x.owner === 'guest' && x.status === 'draft';
+  preservedSubs = subs.filter(x => !localDraft(x));
+  Object.assign(s, { account: null, cloud: { lastMerge: null }, ...seedCohorts(),
+    hubItems: [], hubSubs: subs.filter(localDraft), hubLog: [], reports: [], audit: [],
+    photos: {}, aliasHistory: {}, reservedAliases: [], library: [], featured: [],
+    feedback: [], flags: { library: true }, myPhoto: '', photoLog: [] });
+}
+function stateToPersist() {
+  if (CONFIG.demo) return S;
+  return { ...S, ...preservedRemote, hubSubs: [...preservedSubs, ...S.hubSubs] };
+}
+const persist = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(stateToPersist())); } catch (e) { console.warn('Save failed', e); } }, 120); };
 function freshState() {
   return v6Defaults({
     v: 6, started: false, guestName: '', theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
@@ -249,17 +277,18 @@ function v6Defaults(s) {
   s.flags = { library: true, ...(s.flags || {}) };
   s.library = s.library || seedLibrary();
   s.importBatches = s.importBatches || [];
-  s.featured = s.featured || ['h-story1', 'h-story2', 'h-story3'];
-  if (s.hubItems && !s.hubItems.some(i => i.id === 'h-story3')) s.hubItems.push(...seedStoriesV6());
-  patchStories(s);
+  s.featured = s.featured || (CONFIG.demo ? ['h-story1', 'h-story2', 'h-story3'] : []);
+  if (CONFIG.demo && s.hubItems && !s.hubItems.some(i => i.id === 'h-story3')) s.hubItems.push(...seedStoriesV6());
+  if (CONFIG.demo) patchStories(s);
   return s;
 }
 function migrateV6(old) { old.v = 6; return old; }
 function loadState() {
   try { S = JSON.parse(localStorage.getItem(STORE)); } catch { S = null; }
-  if (!S) { try { const old = JSON.parse(localStorage.getItem(STORE_V5)); if (old && old.v === 5) S = migrateV6(old); } catch { S = null; } }
+  if (!S && !CONFIG.demo) { try { const old = JSON.parse(localStorage.getItem(STORE_V5)); if (old && old.v === 5) S = migrateV6(old); } catch { S = null; } }
   if (!S || S.v !== 6) S = freshState();
   v6Defaults(S);
+  if (!CONFIG.demo) productionState(S);
 }
 
 /* ---------- UI state, router ---------- */
@@ -314,11 +343,12 @@ const LEGAL_VERSION = '2026-11-04';
 const APP_VERSION = 'v6';
 
 /* ---------- auth helpers ---------- */
-const signedIn = () => !!S.account;
-const isAdmin = () => S.account?.role === 'admin';
+const signedIn = () => CONFIG.demo && !!S.account;
+const isAdmin = () => signedIn() && S.account?.role === 'admin';
 const displayName = () => S.account?.name || S.guestName || '';
 /* Shared/public writes need: signed in + verified + eligible (server re-checks). */
 function canWriteShared() {
+  if (!CONFIG.demo) return { ok: false, why: 'unavailable', msg: SHARED_UNAVAILABLE };
   if (!S.account) return { ok: false, why: 'signin', msg: 'Sign in to continue.' };
   if (!S.account.verified) return { ok: false, why: 'verify', msg: 'Verify your email first.' };
   if (!S.account.eligible) return { ok: false, why: 'eligible', msg: 'Confirm you are 18 or older and accept the Community Guidelines first.' };
