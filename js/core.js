@@ -342,6 +342,26 @@ function confirmModal({ title, body, ok = 'Confirm', danger = false }, fn) {
 const LEGAL_VERSION = '2026-11-04';
 const APP_VERSION = 'v6';
 
+/* Routing integration seam only: Supabase Auth is not implemented yet.
+   Replace these callbacks with a verified in-memory Auth adapter, never S.started,
+   S.account or a localStorage token. See docs/v6/pr2/ROUTING.md. */
+const SESSION_ROUTING = {
+  isAuthenticated: () => false,
+  signOut: null
+};
+const isRootEntry = () => /^#?\/?$/.test(location.hash);
+const hasCurrentConsent = () => S.consent?.data === LEGAL_VERSION
+  && Number.isFinite(S.consent.at) && S.consent.at > 0 && S.consent.at <= now();
+const hasLocalApplications = () => Array.isArray(S.apps) && S.apps.length > 0;
+function returnToPublicLanding() {
+  closeModal();
+  UI.menu = null;
+  // Replace the current location so Back cannot reopen a signed-in account screen.
+  history.replaceState(null, '', location.pathname + location.search);
+  render();
+}
+
+
 /* ---------- auth helpers ---------- */
 const signedIn = () => CONFIG.demo && !!S.account;
 const isAdmin = () => signedIn() && S.account?.role === 'admin';
@@ -373,11 +393,11 @@ const PILLARS = [
 ];
 const navItem = (h, icon, label, on, extra = '') => `<button type="button" class="nav-item ${on ? 'active' : ''}" data-nav="${h}">${I[icon] || icon}<span class="nm">${label}</span>${extra}</button>`;
 const mtab = (h, label, on) => `<button type="button" class="chip ${on ? 'on' : ''}" data-nav="${h}">${label}</button>`;
-function renderShell(r) {
+function renderShell(r, workspace = true) {
   document.documentElement.dataset.theme = S.theme;
   const tc = $('meta[name="theme-color"]'); if (tc) tc.content = S.theme === 'dark' ? '#0E0F14' : '#F8F7F4';
   document.body.dataset.pillar = r.p;
-  document.title = !S.started ? 'ScholarsGram · Every application, one calm place' : ({ tracker: 'Tracker', hub: 'Hub', cohorts: r.v === 'messages' ? 'Messages' : 'Cohorts', admin: 'Admin' }[r.p] || 'ScholarsGram') + ' · ScholarsGram';
+  document.title = isRootEntry() && !SESSION_ROUTING.isAuthenticated() ? 'ScholarsGram · Every application, one calm place' : ({ tracker: 'Tracker', hub: 'Hub', cohorts: r.v === 'messages' ? 'Messages' : 'Cohorts', admin: 'Admin' }[r.p] || 'ScholarsGram') + ' · ScholarsGram';
   document.body.classList.toggle('dm-mode', r.p === 'cohorts' && r.v === 'messages');
   document.body.classList.toggle('in-thread', r.p === 'cohorts' && r.v === 'messages' && !!r.id);
   $('#pillars').innerHTML = PILLARS.map(x => `<a class="pillar ${x.c} ${r.p === x.p ? 'on' : ''}" href="${x.href}" ${r.p === x.p ? 'aria-current="page"' : ''}>${I[x.icon]}${x.label}</a>`).join('');
@@ -393,7 +413,7 @@ function renderShell(r) {
   const L = { tracker: trackerLeft, hub: hubLeft, cohorts: cohortsLeft, admin: adminLeft }[r.p];
   const R = { tracker: trackerRight, hub: hubRight, cohorts: cohortsRight, admin: () => '' }[r.p];
   $('#left').innerHTML = L(r) + (r.p !== 'admin' ? `<div class="side-label"></div>${supportLink()}` : '');
-  $('#right').innerHTML = shell.classList.contains('wide') ? '' : R(r);
+  $('#right').innerHTML = !workspace || shell.classList.contains('wide') ? '' : R(r);
   const dmb = signedIn() && S.me ? dm.badge() : 0;
   const b = (x, on, label, extra = '') => `<button type="button" class="${x.c || ''} ${on ? 'active' : ''}" data-nav="${x.href}" aria-label="${label}">${I[x.icon]}<span>${label}</span>${extra}</button>`;
   $('#bnav').innerHTML = PILLARS.map(x => b(x, r.p === x.p && !(r.v === 'messages'), x.label)).join('') +

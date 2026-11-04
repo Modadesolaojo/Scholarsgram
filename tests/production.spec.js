@@ -67,6 +67,7 @@ test('legacy community state is quarantined without deleting saved tracker or In
   const saved = await page.evaluate(async () => {
     const state = freshState();
     state.started = false;
+    state.consent = { data: LEGAL_VERSION, at: now() - 1000 };
     const a = { id: 'real-user-app', title: 'My actual application', org: 'My org', category: 'scholarship', status: 'preparing', priority: 3, notes: 'Private notes', createdAt: 123, updatedAt: 456, deadline: null, pipeline: [{ id: 'task1', title: 'My task', status: 'complete', required: true, phase: 'pre', group: 'Documents', completedAt: 789 }] };
     state.apps = [a];
     state.account = { id: 'acct-admin', role: 'admin', email: 'admin@scholarsgram.demo', verified: true, eligible: true };

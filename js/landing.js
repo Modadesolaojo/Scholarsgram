@@ -2,9 +2,10 @@
    ScholarsGram v6 · landing.js — first-visit landing page
    Liquid chrome blobs (spring physics + SVG goo filter), bouncy type,
    glass preview cards, then "Get started" → name step → app.
-   Shown only while S.started is false. Respects prefers-reduced-motion.
+   Shown at signed-out root entries; Tracker consent is handled separately. Respects prefers-reduced-motion.
    ===================================================================== */
 
+let landingExit = null;
 let LD = null;   // { raf, blobs, stage, onMove, io }
 
 const bouncy = (text, start = 0, cls = '') => {
@@ -14,15 +15,16 @@ const bouncy = (text, start = 0, cls = '') => {
 };
 
 function landingHTML(step) {
+  const startLabel = hasLocalApplications() ? 'Continue tracking' : 'Get started';
   const l1 = bouncy('Every application.'), l2a = bouncy('One', l1.next), l2b = bouncy('calm', l2a.next + 1, 'chrome-text'), l2c = bouncy('place.', l2b.next + 1);
   const hero = step === 'ask' ? `
     <div class="ld-ask" role="dialog" aria-labelledby="askT">
       <div class="ld-eyebrow" style="animation:none"><b>Welcome</b>to ScholarsGram</div>
       <h2 id="askT" style="margin-top:14px">What should we call you?</h2>
       <p class="sub" style="font-size:15px;margin:0">Optional. It's only shown to you, on your tracker.</p>
-      <input id="ldName" class="field" maxlength="40" placeholder="First name" autocomplete="given-name" aria-labelledby="askT" data-enter="land-go">
+      <input id="ldName" class="field" maxlength="40" placeholder="First name" autocomplete="given-name" aria-labelledby="askT" data-enter="land-go" value="${esc(S.guestName || '')}">
       ${CONFIG.demo ? '<label class="toggle" style="margin-top:14px"><input type="checkbox" id="ldSample"> Load sample applications to explore</label>' : ''}
-      <label class="toggle consent" style="margin-top:10px"><input type="checkbox" id="ldConsent" data-change="ld-consent"> <span>I've read <a href="#/legal/data" data-action="legal" data-doc="data">how ScholarsGram handles my data</a>.</span></label>
+      ${hasCurrentConsent() ? '' : `<label class="toggle consent" style="margin-top:10px"><input type="checkbox" id="ldConsent" data-change="ld-consent"> <span>I've read <a href="#/legal/data" data-action="legal" data-doc="data">how ScholarsGram handles my data</a>.</span></label>`}
       <div class="err" id="ldErr" role="alert"></div>
       <div class="row"><button type="button" class="chrome-btn" data-action="land-go">Start tracking${I.chev}</button>
         <button type="button" class="link-btn" data-action="land-skip">Skip for now</button></div>
@@ -32,7 +34,7 @@ function landingHTML(step) {
       <span class="ld-eyebrow"><b>Free</b>No account needed to start</span>
       <h1 class="ld-h1" id="ldH1" aria-label="Every application. One calm place."><span class="ln" aria-hidden="true">${l1.html}</span><span class="ln" aria-hidden="true">${l2a.html}<span class="sp"> </span>${l2b.html}<span class="sp"> </span>${l2c.html}</span></h1>
               <p class="ld-lead">Track scholarships, admissions and jobs with checklists that tell you what to do next. Already have a list? Upload it. Find reviewed opportunities and apply alongside people one step ahead of you.</p>
-      <div class="ld-cta"><button type="button" class="chrome-btn" data-action="land-start">Get started${I.chev}</button>
+      <div class="ld-cta"><button type="button" class="chrome-btn" data-action="land-start">${startLabel}${I.chev}</button>
         <button type="button" class="btn btn-ghost" data-action="land-signin">I have an account</button></div>
       <div class="ld-note"><span>${I.check}Works offline in your browser</span><span>${I.check}Import your list in seconds</span><span>${I.check}Every Hub post reviewed</span></div>
     </div>`;
@@ -44,7 +46,7 @@ function landingHTML(step) {
     <nav class="ld-nav"><span class="brand">${logoMark(34)}ScholarsGram</span>
       <span class="sp"></span><button type="button" class="icon-btn" data-action="theme-toggle" aria-label="Switch theme">${S.theme === 'dark' ? I.sun : I.moon}</button>
       <button type="button" class="btn btn-ghost btn-sm hide-xs" data-action="land-signin">Sign in</button>
-      ${step === 'ask' ? '' : '<button type="button" class="btn btn-primary btn-sm" data-action="land-start">Get started</button>'}</nav>
+      ${step === 'ask' ? '' : `<button type="button" class="btn btn-primary btn-sm" data-action="land-start">${startLabel}</button>`}</nav>
     <section class="ld-hero">
       ${hero}
       <div class="ld-stage" id="ldStage" aria-hidden="true">
@@ -70,7 +72,7 @@ function landingHTML(step) {
     </section>
         ${landingStoriesHTML()}
     <section class="ld-band"><h2>Your next application starts here.</h2><p>Free, no account needed, ready in ten seconds.</p>
-      <button type="button" class="chrome-btn" data-action="land-start">Get started${I.chev}</button></section>
+      <button type="button" class="chrome-btn" data-action="land-start">${startLabel}${I.chev}</button></section>
     <p class="ld-foot">ScholarsGram · Built for applicants across Africa and beyond<br><a href="#/legal/data" data-action="legal" data-doc="data">Your data</a><a href="#/support" data-action="support">Support the vision</a><a href="#/legal/guidelines" data-action="legal" data-doc="guidelines">Community Guidelines</a></p>`}
   </div>`;
 }
@@ -137,10 +139,12 @@ function stopLiquid() {
 
 /* ---------- mount / unmount ---------- */
 function showLanding(step = 'hero') {
+  clearTimeout(landingExit); landingExit = null;
   let el = $('#landing');
   if (!el) { el = document.createElement('div'); el.id = 'landing'; el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Welcome to ScholarsGram'); document.body.appendChild(el); }
   document.documentElement.dataset.theme = S.theme;
   document.body.classList.add('landing-on');
+  el.classList.remove('leaving');
   el.dataset.step = step; el.innerHTML = landingHTML(step); el.scrollTop = 0;
   startLiquid();
   if (step === 'ask') { setTimeout(() => $('#ldName')?.focus(), 350); return; }
@@ -156,26 +160,45 @@ function showLanding(step = 'hero') {
 }
 function hideLanding(after) {
   const el = $('#landing'); if (!el) { after && after(); return; }
+  if (el.classList.contains('leaving')) return;
   stopLiquid();
-  const done = () => { el.remove(); document.body.classList.remove('landing-on'); document.body.classList.add('app-enter'); setTimeout(() => document.body.classList.remove('app-enter'), 700); after && after(); };
+  const done = () => {
+    landingExit = null;
+    el.remove(); document.body.classList.remove('landing-on'); document.body.classList.add('app-enter');
+    setTimeout(() => document.body.classList.remove('app-enter'), 700);
+    after && after();
+  };
   if (reduceMotion) return done();
-  el.classList.add('leaving'); setTimeout(done, 560);
+  el.classList.add('leaving'); landingExit = setTimeout(done, 560);
 }
 function needConsent() {
-  const c = $('#ldConsent'); if (!c || c.checked) return false;
+  if (hasCurrentConsent()) return false;
+  const c = $('#ldConsent');
+  if (c?.checked) return false;
+  if (!c) { showLanding('ask'); return true; }
   $('#ldErr').textContent = "Please confirm you've read how your data is handled.";
   const l = c.closest('label'); l.classList.remove('shake'); void l.offsetWidth; l.classList.add('shake'); c.focus(); return true;
 }
+function enterGuestWorkspace() {
+  closeModal();
+  S.started = true; persist();
+  // Navigate immediately; no delayed redirect can overwrite a later Back action.
+  const target = !isRootEntry() && route().p === 'tracker' ? location.hash : '#/tracker';
+  nav(target); render();
+}
 function finishLanding(name, sample) {
-  S.consent = { data: LEGAL_VERSION, at: now() };
-  S.guestName = (name || '').trim().slice(0, 40); if (CONFIG.demo && sample && !S.apps.length) S.apps = seedApps(); S.started = true; persist();
-  hideLanding(() => { nav('#/tracker'); render(); toast(S.guestName ? `Welcome, ${S.guestName}` : 'Welcome to ScholarsGram', 'sparkle'); });
+  if (needConsent()) return;
+  if (!hasCurrentConsent()) S.consent = { data: LEGAL_VERSION, at: now() };
+  S.guestName = (name || S.guestName || '').trim().slice(0, 40);
+  if (CONFIG.demo && sample && !S.apps.length) S.apps = seedApps();
+  enterGuestWorkspace();
+  toast(S.guestName ? `Welcome, ${S.guestName}` : 'Welcome to ScholarsGram', 'sparkle');
 }
 Object.assign(ACTIONS, {
-  'land-start': () => showLanding('ask'),
-  'land-go': () => { if (!needConsent()) finishLanding($('#ldName')?.value || '', !!$('#ldSample')?.checked); },
-  'land-skip': () => { if (!needConsent()) finishLanding('', !!$('#ldSample')?.checked); },
-  'land-signin': () => { S.started = true; persist();  /* consent is collected in the sign-up form */ hideLanding(() => { render(); openAccount('login'); }); }
+  'land-start': () => { if (hasCurrentConsent()) enterGuestWorkspace(); else showLanding('ask'); },
+  'land-go': () => finishLanding($('#ldName')?.value || '', !!$('#ldSample')?.checked),
+  'land-skip': () => finishLanding(S.guestName || '', !!$('#ldSample')?.checked),
+  'land-signin': () => openAccount('login')
 });
 
 CHANGES['ld-consent'] = el => { if (el.checked) $('#ldErr').textContent = ''; };
