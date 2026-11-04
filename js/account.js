@@ -30,8 +30,7 @@ function showWelcome() {
   setTimeout(() => $('#wcName')?.focus(), 50);
 }
 FORMS.welcome = f => {
-  S.guestName = f.name.value.trim().slice(0, 40); if (CONFIG.demo && f.sample?.checked && !S.apps.length) S.apps = seedApps(); S.started = true; persist();
-  closeModal(); toast(S.guestName ? `Welcome, ${S.guestName}` : 'Welcome to ScholarsGram', 'sparkle'); nav('#/tracker');
+  finishLanding(f.name.value, CONFIG.demo && f.sample?.checked);
 };
 
 function openAccount(mode) { acctMode = mode || (signedIn() ? 'account' : 'login'); drawAccount(); }
@@ -67,7 +66,7 @@ function drawAccount() {
       ${pwField('p1', 'New password', 'new-password')}${pwField('p2', 'Confirm new password', 'new-password')}
       <div class="err" id="acErr" role="alert"></div><button type="submit" class="btn btn-primary btn-block" style="height:42px">Set new password</button></form>`;
   else body = accountPanel(a);
-  modal(`<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="acT">${head({ login: 'Sign in to ScholarsGram', signup: 'Create your ScholarsGram account', forgot: 'Reset password', sent: 'Reset password', reset: 'New password' }[M] || 'Account')}${body}</div>`);
+  modal(`<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="acT">${head({ login: 'Sign in to ScholarsGram', signup: 'Create your ScholarsGram account', forgot: 'Reset password', sent: 'Reset password', reset: 'New password' }[M] || 'Account')}${body}</div>`, $('#landing') ? 'scrim-legal' : '');
   if (!CONFIG.demo) {
     const body = $('#modalRoot .m-body');
     body.insertAdjacentHTML('afterbegin', '<p class="note" role="status">' + SHARED_UNAVAILABLE + '</p>');
@@ -142,7 +141,7 @@ FORMS['acct-merge'] = f => {
 };
 Object.assign(ACTIONS, {
   'account': a => openAccount(a.dataset.mode),
-  'wc-account': () => { S.started = true; S.apps = []; persist(); openAccount('login'); },
+  'wc-account': () => openAccount('login'),
   'acct-mode': a => { const em = $('#acEmail'); if (em) acctEmail = em.value.trim(); acctMode = a.dataset.m; drawAccount(); },
   'acct-demo': a => { signInAs(a.dataset.role === 'admin' ? 'admin@scholarsgram.demo' : 'member@scholarsgram.demo', { role: a.dataset.role, name: a.dataset.role === 'admin' ? 'Admin' : '' });
     if (a.dataset.role === 'member') S.account.eligible = true; persist(); closeModal(); toast(a.dataset.role === 'admin' ? 'Signed in as demo admin' : 'Signed in as demo member', 'checkCircle');
@@ -150,8 +149,18 @@ Object.assign(ACTIONS, {
   'acct-verify': () => { S.account.verified = true; persist(); toast('Email verified', 'checkCircle'); render(); drawAccount(); },
   'acct-resend': () => toast('Verification email sent again', 'mail'),
   'acct-merge': () => mergeModal(),
-  'acct-signout': () => confirmModal({ title: 'Sign out?', body: 'Your tracker stays on this device. Cohorts and DMs need you to sign in again.', ok: 'Sign out' },
-    () => { S.account = null; persist(); toast('Signed out', 'logout'); const r = route(); if (r.p === 'admin' || r.p === 'cohorts') nav('#/tracker'); else render(); }),
+  'acct-signout': () => {
+    if (!CONFIG.demo && !SESSION_ROUTING.signOut) return void toast(SHARED_UNAVAILABLE, 'lock');
+    confirmModal({ title: 'Sign out?', body: 'Your tracker stays on this device. Cohorts and DMs need you to sign in again.', ok: 'Sign out' },
+      async () => {
+        if (CONFIG.demo) { S.account = null; persist(); }
+        else {
+          try { await SESSION_ROUTING.signOut(); }
+          catch { toast('Could not sign out. Please try again.', 'alert'); return; }
+        }
+        returnToPublicLanding();
+      });
+  },
   'acct-reset': () => confirmModal({ title: 'Reset all demo data?', body: 'Clears the tracker, Hub drafts, Cohorts and messages in this browser.', ok: 'Reset', danger: true },
     () => { S = freshState(); persist(); UI.obShown = false; location.hash = '#/tracker'; render(); }),
   'close-nav': (a, e) => { e.preventDefault(); closeModal(); nav(a.getAttribute('href')); },

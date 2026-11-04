@@ -4,16 +4,28 @@
 
 function render() {
   const r = route();
-  renderShell(r);
-  ({ tracker: renderTracker, hub: renderHub, cohorts: renderCohorts, admin: renderAdmin })[r.p](r);
-  if (!S.started && !$('#landing')) { closeModal(); showLanding(); }
+  const authenticated = SESSION_ROUTING.isAuthenticated();
+  const publicEntry = isRootEntry() && !authenticated;
+  const needsConsent = !isRootEntry() && r.p === 'tracker' && !authenticated && !hasCurrentConsent();
+  renderShell(r, !publicEntry && !needsConsent);
+  // Do not prepare or mutate a guest workspace while its public landing is shown.
+  if (!publicEntry && !needsConsent) {
+    ({ tracker: renderTracker, hub: renderHub, cohorts: renderCohorts, admin: renderAdmin })[r.p](r);
+  }
+  if (publicEntry || needsConsent) {
+    const landing = $('#landing');
+    if (!landing || landing.classList.contains('leaving') || (needsConsent && landing.dataset.step !== 'ask')) {
+      closeModal();
+      showLanding(needsConsent ? 'ask' : 'hero');
+    }
+  } else if ($('#landing')) hideLanding();
 }
 
 /* generic actions */
 Object.assign(ACTIONS, {
   'close': () => closeModal(),
   'confirm-ok': () => { const f = confirmFn; confirmFn = null; closeModal(); f && f(); },
-  'theme-toggle': () => { S.theme = S.theme === 'dark' ? 'light' : 'dark'; persist(); renderShell(route()); const ld = $('#landing'); if (ld) showLanding(ld.dataset.step); },
+  'theme-toggle': () => { S.theme = S.theme === 'dark' ? 'light' : 'dark'; persist(); render(); const ld = $('#landing'); if (ld) showLanding(ld.dataset.step); },
   'back': () => { if (history.length > 1) history.back(); else nav('#/' + route().p); }
 });
 
@@ -44,7 +56,7 @@ document.addEventListener('click', e => {
   if (t.closest('select, input, textarea, label')) return;
   const nv = t.closest('[data-nav]');
   if (nv) { UI.menu = null; nav(nv.dataset.nav); return; }
-  if (t.matches('[data-scrim]') && S.started) { closeModal(); return; }
+  if (t.matches('[data-scrim]')) { closeModal(); return; }
   const open = t.closest('[data-open]');
   if (open && !t.closest('a')) { UI.menu = null; nav('#/cohorts/post/' + open.dataset.open); return; }
   if (UI.menu) { UI.menu = null; render(); }
@@ -70,7 +82,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && ae && ae.dataset && ae.dataset.enter && ACTIONS[ae.dataset.enter]) { e.preventDefault(); ACTIONS[ae.dataset.enter](ae, e); return; }
   if ((e.key === 'Enter' || e.key === ' ') && ae && !/BUTTON|A|INPUT|TEXTAREA|SELECT/.test(ae.tagName) && (ae.matches('[data-action][role="button"], [data-action][role="checkbox"]') || ae.matches('[data-nav][tabindex]'))) { e.preventDefault(); ae.click(); return; }
   if (e.key === 'Escape') {
-    if (modalOpen() && S.started) { closeModal(); return; }
+    if (modalOpen()) { closeModal(); return; }
     if (UI.dmSel || UI.dmMenu) { UI.dmSel = null; UI.dmMenu = false; $('.dt-head .dd')?.remove(); dmRefresh(); return; }
     if (UI.dmReply || UI.dmEdit) { ACTIONS['dm-cancel-ctx'](); return; }
     if (UI.menu) { UI.menu = null; render(); }
@@ -95,7 +107,7 @@ function guardUnavailableServices() {
     || ['hub-submit', 'hub-withdraw', 'story-feature', 'sk-share', 'sl-share', 'sel-share', 'sv-feedback'].includes(k);
   for (const registry of [ACTIONS, FORMS, CHANGES, INPUTS]) {
     for (const k of Object.keys(registry)) {
-      if (needsService(k) && k !== 'acct-mode') registry[k] = unavailable;
+      if (needsService(k) && !['acct-mode', 'acct-signout'].includes(k)) registry[k] = unavailable;
     }
   }
   // Direct data-layer invocation cannot produce a fake acknowledgement either.
