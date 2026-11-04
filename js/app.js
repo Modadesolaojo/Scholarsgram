@@ -1,0 +1,92 @@
+/* =====================================================================
+   ScholarsGram v6 · app.js — render dispatcher, global events, boot.
+   ===================================================================== */
+
+function render() {
+  const r = route();
+  renderShell(r);
+  ({ tracker: renderTracker, hub: renderHub, cohorts: renderCohorts, admin: renderAdmin })[r.p](r);
+  if (!S.started && !$('#landing')) { closeModal(); showLanding(); }
+}
+
+/* generic actions */
+Object.assign(ACTIONS, {
+  'close': () => closeModal(),
+  'confirm-ok': () => { const f = confirmFn; confirmFn = null; closeModal(); f && f(); },
+  'theme-toggle': () => { S.theme = S.theme === 'dark' ? 'light' : 'dark'; persist(); renderShell(route()); const ld = $('#landing'); if (ld) showLanding(ld.dataset.step); },
+  'back': () => { if (history.length > 1) history.back(); else nav('#/' + route().p); }
+});
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  const sb = t.closest('form[data-form] button[type="submit"], form[data-form] button:not([type])');
+  if (sb && !sb.disabled) { e.preventDefault(); submitForm(sb.closest('form[data-form]')); return; }
+  // In-app links: route via JS so they also work inside sandboxed/srcdoc previews.
+  const ia = t.closest('a[href^="#/"]');
+  if (ia && !ia.dataset.action && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); if (modalOpen()) closeModal(); UI.menu = null; nav(ia.getAttribute('href')); return; }
+  if (t.closest('[data-stop]')) return;                                  // inner links navigate normally
+  const shared = t.closest('.shared[data-open]');
+  if (shared) { nav('#/cohorts/post/' + shared.dataset.open); return; }
+  if ((UI.dmSel && !t.closest('.msg')) || (UI.dmMenu && !t.closest('.more-menu'))) {
+    const had = UI.dmSel; UI.dmSel = null; UI.dmMenu = false; $('.dt-head .dd')?.remove();
+    if (had && !t.closest('[data-action],[data-nav],[data-open],a,[data-scrim]')) { dmRefresh(); return; }
+    if (had) dmRefresh();
+  }
+  const a = t.closest('[data-action]');
+  if (a && ACTIONS[a.dataset.action]) {
+    const act = a.dataset.action;
+    if (!/menu$/.test(act) && UI.menu && !a.closest('.dd')) { UI.menu = null; $$('.main .dd, .left .dd').forEach(d => d.remove()); }
+    else if (a.closest('.dd') && !/menu$/.test(act)) UI.menu = null;
+    if (a.tagName === 'A' && act !== 'close-nav') e.preventDefault();
+    ACTIONS[act](a, e);
+    return;
+  }
+  if (t.closest('select, input, textarea, label')) return;
+  const nv = t.closest('[data-nav]');
+  if (nv) { UI.menu = null; nav(nv.dataset.nav); return; }
+  if (t.matches('[data-scrim]') && S.started) { closeModal(); return; }
+  const open = t.closest('[data-open]');
+  if (open && !t.closest('a')) { UI.menu = null; nav('#/cohorts/post/' + open.dataset.open); return; }
+  if (UI.menu) { UI.menu = null; render(); }
+});
+
+document.addEventListener('change', e => { const el = e.target.closest('[data-change]'); if (el && CHANGES[el.dataset.change]) CHANGES[el.dataset.change](el, e); });
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.id === 'dmBox') { grow(el); const c = curConv(); if (c && !UI.dmEdit) UI.drafts[c.id] = el.value; if ($('#dmWarn')?.innerHTML) { $('#dmWarn').innerHTML = ''; UI.dmWarnOk = false; } return; }
+  if (el.classList.contains('bad')) el.classList.remove('bad');
+  const k = el.dataset?.input; if (k && INPUTS[k]) INPUTS[k](el, e);
+});
+document.addEventListener('submit', e => {
+  const f = e.target.closest('[data-form]'); if (!f) return;
+  e.preventDefault();
+  const fn = FORMS[f.dataset.form]; if (fn) fn(f, e);
+});
+document.addEventListener('keydown', e => {
+  const ae = document.activeElement;
+  if (ae && ae.id === 'dmBox' && e.key === 'Enter' && !e.shiftKey && finePointer && !e.isComposing) { e.preventDefault(); submitForm(ae.closest('form[data-form]')); return; }
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { const f = ae?.closest('form[data-form]'); if (f) { e.preventDefault(); submitForm(f); return; } }
+  if (e.key === 'Enter' && !e.isComposing && ae && ae.tagName === 'INPUT' && !/checkbox|radio|file|button|submit/.test(ae.type)) { const f = ae.closest('form[data-form]'); if (f) { e.preventDefault(); submitForm(f); return; } }
+  if (e.key === 'Enter' && ae && ae.dataset && ae.dataset.enter && ACTIONS[ae.dataset.enter]) { e.preventDefault(); ACTIONS[ae.dataset.enter](ae, e); return; }
+  if ((e.key === 'Enter' || e.key === ' ') && ae && !/BUTTON|A|INPUT|TEXTAREA|SELECT/.test(ae.tagName) && (ae.matches('[data-action][role="button"], [data-action][role="checkbox"]') || ae.matches('[data-nav][tabindex]'))) { e.preventDefault(); ae.click(); return; }
+  if (e.key === 'Escape') {
+    if (modalOpen() && S.started) { closeModal(); return; }
+    if (UI.dmSel || UI.dmMenu) { UI.dmSel = null; UI.dmMenu = false; $('.dt-head .dd')?.remove(); dmRefresh(); return; }
+    if (UI.dmReply || UI.dmEdit) { ACTIONS['dm-cancel-ctx'](); return; }
+    if (UI.menu) { UI.menu = null; render(); }
+  }
+});
+window.addEventListener('hashchange', () => {
+  const r = route();
+  Object.assign(UI, { menu: null, dmMenu: false, dmSel: null, dmReply: null, dmEdit: null, dmWarnOk: false });
+  if (!(r.p === 'hub' && r.v === 'submit')) UI.hubPreview = false;
+  render();
+  if (r.v !== 'messages') window.scrollTo({ top: 0 });
+});
+window.addEventListener('storage', e => { if (e.key === STORE) { loadState(); render(); } });   // multi-tab sync
+
+/* boot */
+loadState();
+render();
+finishSplash();
+setInterval(cohortTick, 15000);
