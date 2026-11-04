@@ -1,0 +1,14 @@
+{
+  "name": "scholarsgram",
+  "private": true,
+  "scripts": {
+    "test": "playwright test",
+    "test:production": "playwright test tests/production.spec.js",
+    "test:smoke": "playwright test tests/smoke.spec.js",
+    "check": "node tools/check_scripts.cjs",
+    "build": "node tools/build_static.cjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1"
+  }
+}

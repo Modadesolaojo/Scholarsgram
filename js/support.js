@@ -45,7 +45,7 @@ function supportModal(tab) {
             ${UI.svInvite ? `<textarea id="svInvite" class="field" rows="3" readonly style="margin-top:8px;font-size:13px" aria-label="Invite text">${esc(shareMsg)}</textarea>` : ''}` : ''}
         ${s.k === 'feedback' ? `<form data-form="sv-feedback" style="margin-top:8px"><textarea class="field" name="msg" rows="3" maxlength="1500" placeholder="The board view would be better if…" aria-label="Your feedback">${esc(UI.svPrefill || '')}</textarea>
             <div class="row" style="margin-top:8px"><select class="sel" name="kind" aria-label="Type"><option>Idea</option><option>Something broke</option><option>Confusing</option><option>Data request</option><option>Other</option></select>
-            <span class="spacer"></span><button type="submit" class="btn btn-ghost btn-sm">${I.send}Send</button></div></form>` : ''}
+            <span class="spacer"></span><button type="submit" class="btn btn-ghost btn-sm" ${CONFIG.demo ? '' : 'disabled'}>${I.send}Send</button></div>${CONFIG.demo ? '' : '<p class="note" role="status">' + SHARED_UNAVAILABLE + '</p>'}</form>` : ''}
         </div></div>`).join('')}</div>
       <div class="sv-donate ${url ? '' : 'off'}">
         <div class="row" style="flex-wrap:nowrap;align-items:flex-start"><span class="sv-heart">${I.heart}</span><div class="grow"><b>Want to chip in?</b>
@@ -70,6 +70,7 @@ Object.assign(ACTIONS, {
 });
 FORMS['sv-feedback'] = f => {
   const msg = f.msg.value.trim(); if (msg.length < 5) { f.msg.classList.add('bad'); f.msg.focus(); toast('Write a little more first'); return; }
+  if (!CONFIG.demo) return void toast(SHARED_UNAVAILABLE, 'lock');
   (S.feedback = S.feedback || []).unshift({ id: uid(), status: 'new', kind: f.kind.value, msg, at: now(), from: S.account ? (S.account.name || 'Member') : (S.guestName || 'Guest'), route: location.hash });
   UI.svPrefill = ''; persist(); toast('Thank you. Feedback sent.', 'heart'); supportModal();       // production: POST /api/feedback
 };

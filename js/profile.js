@@ -13,11 +13,13 @@ const ALIAS = { min: 3, max: 24, changeDays: 30, reserveDays: 90,
   profanity: ['fuck', 'shit', 'bitch', 'bastard', 'asshole', 'dick', 'pussy', 'cunt', 'slut', 'whore', 'wanker', 'porn', 'sex'] };
 
 function seedPhotos() {
+  if (!CONFIG.demo) return {};
   /* demo only: a generated "photo" so moderators can see Remove photo on a reported account */
   const svgPhoto = (a, b) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/><circle cx="32" cy="25" r="11" fill="#fff" opacity=".85"/><path d="M12 60c2-12 10-18 20-18s18 6 20 18z" fill="#fff" opacity=".85"/></svg>`);
   return { QuickVisa99: svgPhoto('#F26A2E', '#E8365A'), SteadyOwl14: svgPhoto('#0B93D9', '#3358FF'), GentleHeron22: svgPhoto('#0FA97A', '#0B93D9') };
 }
 function seedAliasHistory() {
+  if (!CONFIG.demo) return {};
   return { SteadyOwl14: [{ alias: 'QuietKestrel27', from: now() - 140 * D, to: now() - 62 * D }], GentleHeron22: [{ alias: 'BraveAcacia61', from: now() - 220 * D, to: now() - 120 * D }] };
 }
 

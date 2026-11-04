@@ -13,6 +13,7 @@ const STORY_PATCH = {
   'h-story2': { helped: ['tracker', 'hub'], tip: 'Send your referees a one-page summary of what to highlight. It changes the letters.', nameMode: 'pseudonym' }
 };
 function seedStoriesV6() {
+  if (!CONFIG.demo) return [];
   const st = (id, title, about, year, oppType, author, helped, tip, description, days, opp = null) => ({ id, type: 'story', title, storyAbout: about, year, oppType, author, helped, tip, description, nameMode: 'pseudonym', opp, status: 'published', createdAt: now() - days * D, org: '', location: '', deadline: null, eventAt: null, live: false, sourceUrl: '', regUrl: '' });
   return [
     st('h-story3', 'I tracked 14 applications and stopped missing deadlines', 'Graduate Engineering Trainee', '2026', 'job', 'CleverFalcon40', ['tracker', 'pipeline', 'cohort'],
