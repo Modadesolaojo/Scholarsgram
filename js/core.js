@@ -288,7 +288,7 @@ function loadState() {
   if (!S && !CONFIG.demo) { try { const old = JSON.parse(localStorage.getItem(STORE_V5)); if (old && old.v === 5) S = migrateV6(old); } catch { S = null; } }
   if (!S || S.v !== 6) S = freshState();
   v6Defaults(S);
-  if (!CONFIG.demo) productionState(S);
+  if (!CONFIG.demo) { productionState(S); if (typeof AUTH_SERVICE !== 'undefined' && authVerified()) authMirrorProfile(); }
 }
 
 /* ---------- UI state, router ---------- */
@@ -363,8 +363,8 @@ function returnToPublicLanding() {
 
 
 /* ---------- auth helpers ---------- */
-const signedIn = () => CONFIG.demo && !!S.account;
-const isAdmin = () => signedIn() && S.account?.role === 'admin';
+const signedIn = () => CONFIG.demo ? !!S.account : (typeof AUTH_SERVICE !== 'undefined' && authVerified());
+const isAdmin = () => CONFIG.demo && signedIn() && S.account?.role === 'admin';
 const displayName = () => S.account?.name || S.guestName || '';
 /* Shared/public writes need: signed in + verified + eligible (server re-checks). */
 function canWriteShared() {
@@ -406,7 +406,7 @@ function renderShell(r, workspace = true) {
     `<button class="icon-btn sv-top" type="button" data-action="support" aria-label="Support the vision" title="Support the vision">${I.heart}</button>` +
     `<button class="icon-btn hide-xs" type="button" data-action="theme-toggle" aria-label="Switch to ${S.theme === 'dark' ? 'light' : 'dark'} mode">${S.theme === 'dark' ? I.sun : I.moon}</button>` +
     (signedIn() && CONFIG.features.cohorts ? `<button class="icon-btn" type="button" data-nav="#/notifications" aria-label="Notifications${notifs ? ', ' + notifs + ' unread' : ''}">${I.bell}${notifs ? '<span class="badge"></span>' : ''}</button>` : '') +
-    (signedIn() ? `<button class="acct-btn" type="button" data-action="account" aria-label="Account">${avatar(S.account.name || S.account.email)}</button>`
+    (signedIn() ? `<button class="acct-btn" type="button" data-action="account" aria-label="Account">${avatar(S.account?.name || S.account?.email || '')}</button>`
       : `<button class="btn btn-ghost btn-sm" type="button" data-action="account">Sign in</button>`);
   const shell = $('.shell');
   shell.classList.toggle('wide', r.p === 'admin' || (r.p === 'tracker' && ['analytics', 'documents'].includes(r.v)) || (r.p === 'tracker' && r.v === 'apps' && S.tr.view === 'board') || (r.p === 'cohorts' && r.v === 'messages') || (r.p === 'hub' && r.v === 'browse'));

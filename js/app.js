@@ -107,7 +107,7 @@ function guardUnavailableServices() {
     || ['hub-submit', 'hub-withdraw', 'story-feature', 'sk-share', 'sl-share', 'sel-share', 'sv-feedback'].includes(k);
   for (const registry of [ACTIONS, FORMS, CHANGES, INPUTS]) {
     for (const k of Object.keys(registry)) {
-      if (needsService(k) && !['acct-mode', 'acct-signout'].includes(k)) registry[k] = unavailable;
+      if (needsService(k) && !['acct-mode', 'acct-signout'].includes(k) && !(authAvailable() && AUTH_ACCOUNT_KEYS.has(k))) registry[k] = unavailable;
     }
   }
   // Direct data-layer invocation cannot produce a fake acknowledgement either.
@@ -116,10 +116,12 @@ function guardUnavailableServices() {
   for (const k of ['start', 'send', 'edit', 'unsend', 'react', 'markRead', 'accept',
     'decline', 'block', 'unblock', 'mute', 'remove', 'report']) dm[k] = reject;
 }
-guardUnavailableServices();
-
-/* boot */
+/* boot: resolve the SDK session before the first root routing decision. */
 loadState();
-render();
-finishSplash();
-if (CONFIG.demo) setInterval(cohortTick, 15000);
+authBoot().then(() => {
+  guardUnavailableServices();
+  render();
+  finishSplash();
+  if (AUTH_SERVICE.recovery && authVerified()) openAccount('reset');
+  if (CONFIG.demo) setInterval(cohortTick, 15000);
+});
