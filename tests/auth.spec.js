@@ -6,7 +6,19 @@ async function login(page) {
   await page.fill('#acEmail','tester@example.test');
   await page.fill('#pw-password','Correct123');
   await page.locator('[data-form="auth-login"] button[type="submit"]').click();
-  await expect.poll(() => page.evaluate(() => signedIn())).toBe(true);
+  try { await expect.poll(() => page.evaluate(() => signedIn())).toBe(true); }
+  catch (error) {
+    const diagnostic = await page.evaluate(() => ({
+      calls: window.__authCalls.map(c=>c.method),
+      submittedExpectedPassword: window.__authCalls.filter(c=>c.method==='signInWithPassword').map(c=>c.args.password==='Correct123'),
+      uiError: document.querySelector('#acErr')?.textContent,
+      authReady: AUTH_SERVICE.ready, verified: authVerified(),
+      profileLoaded: !!AUTH_SERVICE.profile, revision: AUTH_SERVICE.revision,
+      sessionPresent: !!localStorage.getItem('test-sdk-session')
+    }));
+    error.message += '\nMock Auth diagnostic: ' + JSON.stringify(diagnostic);
+    throw error;
+  }
 }
 test.beforeEach(async ({context})=>mockAuth(context));
 test('sign up requires consent, uses public metadata and shows real verification prompt without local auth',async({page})=>{
