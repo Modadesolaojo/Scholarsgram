@@ -32,6 +32,11 @@ function authSdkMock() {
     return {
       auth: {
         onAuthStateChange(fn) { listeners.push(fn); return {data:{subscription:{unsubscribe(){}}}}; },
+        async exchangeCodeForSession(code) {
+          call('exchangeCodeForSession',code);
+          if(options.exchangeError)return {data:{session:null},error:{message:'Expired code'}};
+          emit('PASSWORD_RECOVERY',{user});return {data:{session:{user},user},error:null};
+        },
         async getSession() { call('getSession'); return {data:{session},error:null}; },
         async getUser() { call('getUser'); return options.invalidUser ? {data:{user:null},error:{message:'Invalid token'}} : {data:{user:session ? user : null},error:null}; },
         async signInWithPassword(args) {

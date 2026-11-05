@@ -66,3 +66,16 @@ Paired captures compare the existing approved templates using isolated UI fixtur
 | verification | [Desktop](screenshots/enabled-1320-verification.jpg) | [Mobile](screenshots/enabled-390-verification.jpg) |
 | account | [Desktop](screenshots/enabled-1320-account.jpg) | [Mobile](screenshots/enabled-390-account.jpg) |
 | reset | [Desktop](screenshots/enabled-1320-reset.jpg) | [Mobile](screenshots/enabled-390-reset.jpg) |
+
+## Recovery callback fix (PR #4 follow-up)
+
+Baseline is PR #4 commit 7a1f937968ab4f781809d97a45d567b89fb35dd2. Isolated mocked Auth supplies the same recovery event to both versions; no production session or inbox is simulated. All six paired JPEGs are byte-identical, with deterministic animation randomness and reduced motion.
+
+| Width | Screen | Before | After |
+| --- | --- | --- | --- |
+| 1320 | forgot | [Before](recovery-screenshots/before-1320-forgot.jpg) | [After](recovery-screenshots/after-1320-forgot.jpg) |
+| 1320 | sent | [Before](recovery-screenshots/before-1320-sent.jpg) | [After](recovery-screenshots/after-1320-sent.jpg) |
+| 1320 | reset | [Before](recovery-screenshots/before-1320-reset.jpg) | [After](recovery-screenshots/after-1320-reset.jpg) |
+| 390 | forgot | [Before](recovery-screenshots/before-390-forgot.jpg) | [After](recovery-screenshots/after-390-forgot.jpg) |
+| 390 | sent | [Before](recovery-screenshots/before-390-sent.jpg) | [After](recovery-screenshots/after-390-sent.jpg) |
+| 390 | reset | [Before](recovery-screenshots/before-390-reset.jpg) | [After](recovery-screenshots/after-390-reset.jpg) |

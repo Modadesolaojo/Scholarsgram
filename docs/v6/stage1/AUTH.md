@@ -8,7 +8,7 @@ Stage 1 only. The existing account forms now call Supabase Auth, load only the s
 
 - Vendored supabase-js **2.119.0** (UMD), license included; SHA-256 A867EDBCFB029370AEEC7223DD6180B560B621FBE3BC64C6584FB0369D1B7BCE.
 - The static build reads only **SUPABASE_URL** and **SUPABASE_PUBLISHABLE_KEY**, then writes **dist/site/config.js**. The generated file is ignored and never committed. Either missing/invalid input produces an empty public configuration and a working guest app with disabled Auth controls.
-- js/supabase.js passes the publishable key as createClient's second argument. The SDK owns session persistence, refresh, PKCE redirects and recovery. getSession plus onAuthStateChange drive routing; getUser validates the user before accepting the session.
+- js/supabase.js passes the publishable key as createClient's second argument. The SDK owns session persistence and refresh. The adapter uses PKCE, explicitly exchanges the callback code once with automatic URL detection disabled, then removes the code with replaceState. getSession plus onAuthStateChange drive routing; getUser validates the user before accepting the session.
 - Login, signup with display_name and consent_version metadata, verification resend, forgot-password requests, PASSWORD_RECOVERY, updateUser and sign-out use real SDK calls. Wrong-password/account-not-found failures use one generic message. Forgot-password requests always reach the same existing sent screen, including provider errors.
 - Profile reads project only display name, role and consent/eligibility fields and filter to the authenticated user's own ID. Profile responses omit identity columns. Only display_name is updated directly. Eligibility uses confirm_eligibility with p_adult=true and p_guidelines=true, then reloads the server-stamped profile.
 - S.account is an in-memory projection of the own-profile row, never session authority. The own Auth email is used only in the private account view. The temporary post-signup verification prompt is not a session or a persisted account.
@@ -29,9 +29,15 @@ Bug fixes:
 - An unavailable own-profile row cannot crash the authenticated shell or fabricate a profile.
 - Enabling Auth no longer reassigns local guest Hub drafts to a nonexistent prototype account ID.
 
+## Recovery callback fix
+
+Forgot-password requests explicitly use `location.origin + "/#/auth/recovery"`; they never rely on the Site URL fallback. The authorization code returns in the URL query, outside the hash router. PASSWORD_RECOVERY selects the unchanged reset form and recovery hash. A sessionStorage UI cue tied to the own SDK user survives reload; it never authenticates anyone, and is used only after getSession/getUser verification on the recovery route. It is cleared on sign-out, invalid session or successful reset. Expired codes are removed and cannot enable updates. Signup confirmation codes still exchange normally.
+
+Recovery screenshots cover forgot/sent/reset at both widths; all six before/after JPEG pairs are byte-identical.
+
 ## Verification
 
-- **47 passed, 1 skipped** in Playwright: the previous 34 regressions, eleven mocked Auth tests, one vendored-SDK HTTP-contract test and a build-input/config-generation test.
+- **52 passed, 1 skipped** in Playwright: the previous 34 regressions, eleven mocked Auth tests, two vendored-SDK HTTP-contract tests, four recovery regressions and a build-input/config-generation test.
 - The opt-in real test is skipped locally because TEST_SUPABASE_URL, TEST_SUPABASE_PUBLISHABLE_KEY and TEST_SUPABASE_EMAIL were not supplied. No actual email verification or recovery round trip is claimed.
 - The real smoke test requests signup, resend and recovery from the designated test Auth service. It uses an unused throwaway email and an ephemeral generated password; it performs no SQL. Completing email links and the full real login/recovery round trip still require the owner's test inbox/manual checks below.
 - Mocked UI coverage: signup consent and metadata; verification prompt/resend; login and identical generic failures; SDK session refresh; expired/unvalidated cache rejection; PASSWORD_RECOVERY and password update; eligibility RPC; own profile name save; failed/cross-tab sign-out; local tasks/drafts/document-byte preservation; missing/partial config; blocked reset without recovery. No Tracker table request is allowed by the mock.
@@ -49,7 +55,7 @@ Cloud Tracker merge/sync; profiles/pseudonyms beyond own display name and eligib
 Use the TEST project first. The supplied tables/migration are assumed present; this PR runs no SQL.
 
 1. **Authentication → Sign In / Providers → Email:** enable Confirm email. Keep email/password sign-in enabled. Set password minimum to eight, including letters and numbers where the dashboard supports that policy.
-2. **Authentication → URL Configuration:** Site URL = **https://scholarsgram.vercel.app**. Redirect URLs must include `https://scholarsgram.vercel.app/**`, `http://localhost:5173/**`, and `https://scholarsgram-*-paleo3.vercel.app/**` (the team's Scholarsgram preview pattern). Add the exact PR preview origin too if desired.
+2. **Authentication → URL Configuration:** Site URL = **https://scholarsgram.vercel.app**. Redirect URLs must include `https://scholarsgram.vercel.app/**`, `http://localhost:5173/**`, and `https://scholarsgram-*-paleo3.vercel.app/**` (the team's Scholarsgram preview pattern). For recovery, explicitly allow `https://scholarsgram.vercel.app/#/auth/recovery`, `http://localhost:5173/#/auth/recovery`, and `https://scholarsgram-*-paleo3.vercel.app/**` (including the recovery hash). Also allow the exact current preview recovery URL listed in the PR. Keep the root URLs for signup verification.
 3. **Authentication → Emails / SMTP settings:** configure a reliable sender before public use; confirm delivery of verification and password-reset messages to the test inbox.
 4. **Vercel → scholarsgram → Settings → Environment Variables:** set **SUPABASE_URL** and **SUPABASE_PUBLISHABLE_KEY** for the intended Preview environment, pointing at TEST. Redeploy the preview after changing them. Do not point a test preview at production data.
 5. Confirm that the already-applied Stage 1 trigger/RPC creates an own profile and exposes confirm_eligibility. If either is missing, leave the preview unapproved and report the error; this agent has not attempted a schema change.
@@ -58,7 +64,7 @@ Use the TEST project first. The supplied tables/migration are assumed present; t
 ## Manual real-Auth acceptance checklist
 
 - Use a new throwaway account: signup with consent → receive verification email → follow link → login → confirm eligibility → refresh and remain signed in.
-- Request password reset → receive email → follow link → choose matching new passwords → login with the new password.
+- Request password reset from the preview → receive email → follow link in the same browser/device that requested it → verify the URL stays on that preview at /#/auth/recovery with the code removed → reload and still see New password → choose matching new passwords → login with the new password. PKCE requires the original browser-held verifier; links opened elsewhere cannot exchange.
 - Sign out → public landing. Continue as guest and confirm the original applications/tasks/drafts/documents still exist.
 - Confirm cross-tab sign-out and generic wrong-password/unknown-email messages.
 - Enable the opt-in endpoint smoke with TEST_SUPABASE_URL, TEST_SUPABASE_PUBLISHABLE_KEY and TEST_SUPABASE_EMAIL only for an unused throwaway test address. This smoke alone does not prove mailbox delivery or the complete email-link flow.

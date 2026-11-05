@@ -73,12 +73,14 @@ test('forgot password success and provider failure show identical sent screen',a
     await page.goto(HOST);await page.locator('.ld-cta [data-action="land-signin"]').click();
     await page.click('[data-action="acct-mode"][data-m="forgot"]');await page.fill('#acEmail','unknown@example.test');
     await page.locator('[data-form="auth-forgot"] button[type="submit"]').click();
+    expect(await page.evaluate(()=>window.__authCalls.find(c=>c.method==='resetPasswordForEmail').args[1])).toEqual({redirectTo:HOST+'/#/auth/recovery'});
     await expect(page.locator('#modalRoot')).toContainText('If an account exists for');
     await expect(page.locator('#modalRoot')).toContainText('a reset link is on its way');
   }
 });
 test('PASSWORD_RECOVERY opens existing reset form and updateUser completes the flow',async({page})=>{
   await page.goto(HOST);await page.evaluate(()=>window.__authEmit('PASSWORD_RECOVERY'));
+  await expect(page).toHaveURL(HOST+'/#/auth/recovery');
   await expect(page.locator('[data-form="auth-reset"]')).toBeVisible();
   await page.fill('#pw-p1','Changed123');await page.fill('#pw-p2','Changed123');
   await page.locator('[data-form="auth-reset"] button[type="submit"]').click();

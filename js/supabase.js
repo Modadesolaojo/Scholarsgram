@@ -8,6 +8,23 @@ const AUTH_ACCOUNT_KEYS = new Set(['auth-login', 'auth-signup', 'auth-forgot', '
 const authAvailable = () => !!AUTH_SERVICE.client;
 const authVerified = () => !!AUTH_SERVICE.user;
 const authRedirect = () => location.origin + location.pathname;
+const AUTH_RECOVERY_ROUTE = '#/auth/recovery';
+const AUTH_RECOVERY_UI = 'scholarsgram-recovery-ui';
+const authRecoveryRedirect = () => location.origin + '/' + AUTH_RECOVERY_ROUTE;
+function authRecoveryUI(user = null) {
+  // UI continuity only; never accepted as evidence of an authenticated session.
+  try {
+    if (user) sessionStorage.setItem(AUTH_RECOVERY_UI, user.id);
+    else sessionStorage.removeItem(AUTH_RECOVERY_UI);
+  } catch {}
+}
+function authResumeRecovery() {
+  try {
+    AUTH_SERVICE.recovery = location.hash === AUTH_RECOVERY_ROUTE && authVerified() &&
+      sessionStorage.getItem(AUTH_RECOVERY_UI) === AUTH_SERVICE.user.id;
+    if (!AUTH_SERVICE.recovery) authRecoveryUI();
+  } catch { AUTH_SERVICE.recovery = false; }
+}
 const authProfileColumns = 'display_name,role,adult_confirmed_at,guidelines_accepted_at,eligible_at,terms_version,consented_at';
 function authMirrorProfile() {
   if (!AUTH_SERVICE.user || !AUTH_SERVICE.profile) { S.account = null; return; }
@@ -77,7 +94,7 @@ async function authSignOut() {
   if (error) throw error;
   ++AUTH_SERVICE.revision;
   AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; AUTH_SERVICE.pendingSignup = null;
-  AUTH_SERVICE.recovery = false; S.account = null;
+  AUTH_SERVICE.recovery = false; authRecoveryUI(); S.account = null;
 }
 async function authBoot() {
   if (CONFIG.demo) { AUTH_SERVICE.ready = true; return; }
@@ -88,12 +105,15 @@ async function authBoot() {
         !(url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)))) return;
     if (typeof window.supabase?.createClient !== 'function') return;
     AUTH_SERVICE.client = window.supabase.createClient(config.url, config.publishableKey, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' }
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'pkce' }
     });
     SESSION_ROUTING.isAuthenticated = authVerified;
     SESSION_ROUTING.signOut = authSignOut;
     AUTH_SERVICE.client.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY' && session) AUTH_SERVICE.recovery = true;
+      if (event === 'PASSWORD_RECOVERY' && session) {
+        AUTH_SERVICE.recovery = true; authRecoveryUI(session.user);
+        history.replaceState(null, '', location.pathname + location.search + AUTH_RECOVERY_ROUTE);
+      }
       const serial = ++AUTH_SERVICE.eventSerial;
       // SDK calls must run outside the synchronous Auth notification callback.
       setTimeout(async () => {
@@ -101,7 +121,7 @@ async function authBoot() {
         if (event === 'SIGNED_OUT') {
           const shouldRouteOut = authVerified();
           ++AUTH_SERVICE.revision; AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null;
-          AUTH_SERVICE.pendingSignup = null; AUTH_SERVICE.recovery = false; S.account = null;
+          AUTH_SERVICE.pendingSignup = null; AUTH_SERVICE.recovery = false; authRecoveryUI(); S.account = null;
           if (AUTH_SERVICE.ready && shouldRouteOut) returnToPublicLanding();
           return;
         }
@@ -112,8 +132,21 @@ async function authBoot() {
         else if (modalOpen() && ['account', 'reset'].includes(acctMode)) drawAccount();
       }, 0);
     });
+    // Own the exchange so SDK auto-detection cannot consume the same code twice.
+    const callback = new URL(location.href);
+    const code = callback.searchParams.get('code');
+    if (code) {
+      try {
+        const { error } = await AUTH_SERVICE.client.auth.exchangeCodeForSession(code);
+        if (error) { AUTH_SERVICE.recovery = false; authRecoveryUI(); throw error; }
+      } finally {
+        callback.searchParams.delete('code');
+        history.replaceState(null, '', callback.pathname + callback.search + location.hash);
+      }
+    }
     const { data, error } = await AUTH_SERVICE.client.auth.getSession();
     if (!error) await authRefresh(data?.session);
+    authResumeRecovery();
   } catch {
     AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; S.account = null;
   } finally { AUTH_SERVICE.ready = true; }
@@ -153,7 +186,7 @@ if (!CONFIG.demo) {
     const email = f.email.value.trim();
     if (!emailOk(email)) return authShowError('Enter a valid email address.');
     acctEmail = email;
-    try { await AUTH_SERVICE.client.auth.resetPasswordForEmail(email, { redirectTo: authRedirect() }); } catch {}
+    try { await AUTH_SERVICE.client.auth.resetPasswordForEmail(email, { redirectTo: authRecoveryRedirect() }); } catch {}
     // Identical acknowledgement for existing, unknown, rate-limited and failed requests.
     acctMode = 'sent'; drawAccount();
   });
