@@ -103,4 +103,8 @@ do $$ begin
   end;
 end $$;
 
-rollback;   -- nothing above is kept
+reset role;
+-- The Supabase SQL editor does not show NOTICE lines, so we finish with a deliberate
+-- message. This also rolls everything back. If you see "ALL CHECKS PASSED", it worked.
+do $$ begin raise exception 'ALL CHECKS PASSED - nothing was saved (this red message is expected)'; end $$;
+rollback;
