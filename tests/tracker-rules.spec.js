@@ -159,3 +159,13 @@ test('Undo of Offer prevents a stale congratulations prompt',async({page})=>{
   await expect(page.getByText('Congratulations!',{exact:true})).toHaveCount(0);
   expect((await snapshot(page)).status).toBe('preparing');
 });
+
+test('reference rules keep one Undo toast when the earlier step is already Complete or Not required',async({page})=>{
+  await workspace(page);
+  for(const status of ['complete','not_required']){
+    await page.evaluate(status=>{const a=S.apps[0];a.pipeline.find(t=>t.key==='choose_referees').status=status;const request=a.pipeline.find(t=>t.key==='request_references');request.status='not_started';request.completedAt=null;render();},status);
+    const before=await snapshot(page);await selectTask(page,'request_references','complete');
+    await expect(page.locator('.toast')).toHaveCount(1);await expect(page.locator('.toast')).toContainText('Also marked 0 earlier requirements as done');
+    await undo(page);expect(await snapshot(page)).toEqual(before);
+  }
+});

@@ -345,7 +345,7 @@ FORMS['pl-task'] = f => {
       Object.assign(t, data);
       if (completing) { t.completedAt = at; applyTaskCompletion(a, t, at); }
       else if (data.status !== 'complete') t.completedAt = null;
-    }, { primaryId: t.id, message: 'Requirement saved', forceUndo: completing && t.key === 'submit' });
+    }, { primaryId: t.id, message: 'Requirement saved', forceUndo: completing && ['submit', 'request_references', 'send_recommendation_requests'].includes(t.key) });
   } else {
     t = mkTask({ ...data, completedAt: data.status === 'complete' ? now() : null }); a.pipeline.push(t);
     a.updatedAt = now(); persist(); toast('Requirement added', 'check');
@@ -360,7 +360,7 @@ function setTaskStatus(appId, taskId, s) {
   pipelineChange(a, at => {
     t.status = s; t.completedAt = completing ? at : null;
     if (completing) applyTaskCompletion(a, t, at);
-  }, { primaryId: t.id, message: TST[s].label, forceUndo: completing && t.key === 'submit' });
+  }, { primaryId: t.id, message: TST[s].label, forceUndo: completing && ['submit', 'request_references', 'send_recommendation_requests'].includes(t.key) });
   UI.plFresh = t.id;
 }
 Object.assign(ACTIONS, {

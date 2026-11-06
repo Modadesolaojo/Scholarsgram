@@ -34,7 +34,7 @@ Only local Tracker behavior changes. No backend, Auth, SQL, migrations, new netw
 
 ## Verification
 
-The existing 52-test regression suite remains in scope. Eighteen new Playwright tests cover the rules, desktop/mobile controls, all statuses, dropdowns/forms/board/shortcut, key inference/custom tasks, exact Undo, later edits, reload persistence, document bytes, stale prompt suppression and no external service requests. The existing optional real-Auth test stays skipped without its inputs; no real Auth or database calls are performed by this task. Final local/CI results are recorded in the PR.
+The existing 52-test regression suite remains in scope. Nineteen new Playwright tests cover the rules, desktop/mobile controls, all statuses, dropdowns/forms/board/shortcut, key inference/custom tasks, exact Undo, later edits, reload persistence, document bytes, stale prompt suppression and no external service requests. The existing optional real-Auth test stays skipped without its inputs; no real Auth or database calls are performed by this task. Final local/CI results are recorded in the PR.
 
 21 scripts parse without duplicate top-level names; static build passes. No CSS, index HTML, layout or existing form copy changes. [Screenshots](SCREENSHOTS.md) use deterministic local fixtures, fixed time, reduced motion and wait for splash completion. Seven ordinary screen pairs at each width are byte-identical. The authorized menu row and Undo toast are the only new UI elements; rule-driven statuses/progress/warnings necessarily reflect the requested behavior.
 
