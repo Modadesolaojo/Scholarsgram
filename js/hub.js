@@ -276,10 +276,10 @@ function renderHubMine(r) {
 function saveHubDraft(statusAfter) {
   if (!CONFIG.demo && statusAfter && statusAfter !== 'draft') throw new Error(SHARED_UNAVAILABLE);
   readHubForm();
-  const d = UI.hubDraft, owner = S.account ? S.account.id : 'guest';
+  const d = UI.hubDraft, owner = CONFIG.demo && S.account ? S.account.id : 'guest';
   let rec = d.id && S.hubSubs.find(s => s.id === d.id);
   if (!rec) { rec = { id: 'sub-' + uid(), owner, type: d.type, status: 'draft', fields: {}, createdAt: now(), notes: [], history: [], submitter: 'Member #' + (1000 + hue(owner) % 9000) }; S.hubSubs.unshift(rec); d.id = rec.id; }
-  if (rec.owner === 'guest' && S.account) rec.owner = S.account.id;
+  if (CONFIG.demo && rec.owner === 'guest' && S.account) rec.owner = S.account.id;
   rec.type = d.type; rec.fields = { ...d.fields }; rec.updatedAt = now();
   if (statusAfter) { rec.history.push({ at: now(), from: rec.status, to: statusAfter, by: 'Submitter' }); rec.status = statusAfter; }
   if (rec.type === 'story' && S.me) rec.alias = S.me.alias;

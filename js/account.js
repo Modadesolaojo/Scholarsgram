@@ -2,7 +2,7 @@
    ScholarsGram v6 · account.js — welcome screen + account modal
    Guest-first: ApplyTracker never requires an account.
    Accounts unlock shared features: Hub submissions, Cohorts, DMs, cloud copy.
-   PROTOTYPE AUTH IS FAKE. Codex: replace with Supabase Auth (see docs).
+   Production Auth is provided by supabase.js; demo Auth is development-only.
    ===================================================================== */
 
 let acctMode = 'login', acctEmail = '';
@@ -35,7 +35,8 @@ FORMS.welcome = f => {
 
 function openAccount(mode) { acctMode = mode || (signedIn() ? 'account' : 'login'); drawAccount(); }
 function drawAccount() {
-  const a = S.account, M = !CONFIG.demo && !['login', 'signup', 'forgot', 'reset'].includes(acctMode) ? 'login' : acctMode;
+  const a = CONFIG.demo ? S.account : authAccountView();
+  const M = !CONFIG.demo && !a && !['login', 'signup', 'forgot', 'sent', 'reset'].includes(acctMode) ? 'login' : acctMode;
   const head = t => `<div class="m-head"><h3 id="acT">${t}</h3>${xBtn}</div>`;
   const tabs = `<div class="seg auth-tabs" role="tablist"><button type="button" role="tab" class="${M === 'login' ? 'on' : ''}" aria-selected="${M === 'login'}" data-action="acct-mode" data-m="login">Log in</button><button type="button" role="tab" class="${M === 'signup' ? 'on' : ''}" aria-selected="${M === 'signup'}" data-action="acct-mode" data-m="signup">Create account</button></div>`;
   const demo = CONFIG.demo ? `<div class="demo-box"><b>Prototype only.</b> Any email and an 8+ character password works. Or jump straight in:
@@ -67,15 +68,24 @@ function drawAccount() {
       <div class="err" id="acErr" role="alert"></div><button type="submit" class="btn btn-primary btn-block" style="height:42px">Set new password</button></form>`;
   else body = accountPanel(a);
   modal(`<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="acT">${head({ login: 'Sign in to ScholarsGram', signup: 'Create your ScholarsGram account', forgot: 'Reset password', sent: 'Reset password', reset: 'New password' }[M] || 'Account')}${body}</div>`, $('#landing') ? 'scrim-legal' : '');
-  if (!CONFIG.demo) {
+  if (!CONFIG.demo && !authAvailable()) {
     const body = $('#modalRoot .m-body');
     body.insertAdjacentHTML('afterbegin', '<p class="note" role="status">' + SHARED_UNAVAILABLE + '</p>');
     $$('#modalRoot button[type="submit"]').forEach(b => { b.disabled = true; });
   }
+  if (!CONFIG.demo) {
+    const eligible = $('[data-change="acct-eligible"]');
+    if (eligible && (!authVerified() || a?.eligible)) eligible.disabled = true;
+    if (!authVerified()) $$('[data-form="acct-name"] button[type="submit"]').forEach(b => { b.disabled = true; });
+    const merge = $('[data-action="acct-merge"]'); if (merge) merge.disabled = true;
+    if (M === 'reset' && (!AUTH_SERVICE.recovery || !authVerified())) {
+      $$('#modalRoot button[type="submit"]').forEach(b => { b.disabled = true; });
+    }
+  }
   setTimeout(() => $('#acEmail, #pw-p1')?.focus(), 30);
 }
 function accountPanel(a) {
-  const unsynced = S.apps.filter(x => !x.synced).length, synced = S.apps.length - unsynced;
+  const synced = CONFIG.demo ? S.apps.filter(x => x.synced).length : 0, unsynced = S.apps.length - synced;
   return `<div class="m-body">
         <div class="acct-head"><button type="button" class="me-av sm" data-action="photo-pick" aria-label="${S.myPhoto ? 'Change' : 'Add'} profile photo">${avatar(a.name || a.email, 'md')}<span class="me-av-cam">${I.upload}</span></button><div class="grow"><b>${esc(a.name || 'No display name')}</b><div class="sub">${esc(a.email)}</div>
       ${a.verified ? `<span class="vbadge ok">${I.checkCircle}Verified</span>` : `<span class="vbadge no">${I.alert}Email not verified</span>`}${a.role === 'admin' ? ' <span class="tag c-slate" style="margin-left:4px">Admin</span>' : ''}</div></div>

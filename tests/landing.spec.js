@@ -176,7 +176,3 @@ test('Back during landing exit animation cancels stale exit work', async ({ brow
   expect(errors).toEqual([]);
   await context.close();
 });
-test.skip('future Supabase Auth: verified signed-in root and real sign-out', async () => {
-  // Requires real Auth implementation, isolated test accounts and an Auth test
-  // environment. Do not invent a local production session to make this pass.
-});

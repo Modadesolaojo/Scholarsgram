@@ -365,7 +365,7 @@ Object.assign(ACTIONS, {
 });
 FORMS['tr-name'] = f => {
   const v = f.name.value.trim().slice(0, 40);
-  S.guestName = v; if (S.account) S.account.name = v || S.account.name; persist(); closeModal(); toast('Name updated', 'check'); render();
+  S.guestName = v; if (CONFIG.demo && S.account) S.account.name = v || S.account.name; persist(); closeModal(); toast('Name updated', 'check'); render();
 };
 Object.assign(CHANGES, {
   'tr-status': el => { trApi.setStatus(el.dataset.id, el.value); toast('Status: ' + ST[el.value].label, 'check'); render(); },
