@@ -122,7 +122,7 @@ function globalNextActions(n = 3) {
 }
 
 /* ---------- views ---------- */
-const tstSelect = (a, t) => `<select class="st ${TST[t.status].c}" data-change="pl-status" data-app="${a.id}" data-id="${t.id}" aria-label="Status of ${esc(t.title)}">${TASK_ST.map(([k, l]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+const tstSelect = (a, t) => `<select class="st ${TST[t.status].c}" data-change="pl-status" data-stop data-app="${a.id}" data-id="${t.id}" aria-label="Status of ${esc(t.title)}">${TASK_ST.map(([k, l]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
 function taskRow(a, t) {
   const cls = t.status === 'complete' ? 'done' : t.status === 'not_required' ? 'nr' : '';
   const od = t.due && daysUntil(t.due) < 0 && !['complete', 'not_required'].includes(t.status);
