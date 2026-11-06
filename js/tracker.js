@@ -27,7 +27,8 @@ const catTag = k => `<span class="tag ${CATS[k]?.c || 'c-slate'}">${CATS[k]?.lab
 const stPill = k => `<span class="st ${ST[k].c}">${ST[k].label}</span>`;
 const stSelect = (a, attr = '') => `<select class="st ${ST[a.status].c}" data-change="tr-status" data-id="${a.id}" aria-label="Status for ${esc(a.title)}" ${attr}>${STATUSES.map(([k, l]) => `<option value="${k}" ${a.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
 const prioHTML = p => `<span class="prio p${p}" title="${PRIORITY[p]} priority" aria-label="${PRIORITY[p]} priority"><i></i><i></i><i></i></span>`;
-const dueHTML = ts => `<span class="due ${dueClass(ts)}">${dueText(ts)}</span>`;
+const dueHTML = (ts, status) => PIPELINE_NO_OVERDUE.includes(status) && ts && daysUntil(ts) < 0
+  ? `<span class="due">${fmtDate(ts)}</span>` : `<span class="due ${dueClass(ts)}">${dueText(ts)}</span>`;
 
 /* ---------- sample data (welcome screen opt-in) ---------- */
 function seedApps() {
@@ -69,14 +70,14 @@ const trApi = {
     S.apps.unshift(a); persist(); return a;
   },
   remove(id) { S.apps = S.apps.filter(a => a.id !== id); persist(); docsDetachApp(id); },
-  setStatus(id, status) {
+  setStatus(id, status, message = 'Status: ' + ST[status].label) {
     const a = appById(id); if (!a || a.status === status) return;
-    a.status = status; a.updatedAt = now(); persist();
+    setPipelineApplicationStatus(a, status, message);
     // optional sync to Cohorts stage (opt-in per cohort)
     const j = a.cohortId && S.journey?.[a.cohortId];
     if (j && j.sync && opp(a.cohortId)) {
       const st = trackerToStage(status);
-      if (st !== j.stage) { api.setStage(a.cohortId, st); toast(`Cohort stage updated to ${stageName(opp(a.cohortId), st)}`, 'cohorts'); }
+      if (st !== j.stage) api.setStage(a.cohortId, st);
     }
   }
 };
@@ -117,7 +118,7 @@ function trackerRight() {
   const byCat = Object.keys(CATS).map(k => [k, S.apps.filter(a => a.category === k).length]).filter(x => x[1]);
   const max = Math.max(1, ...byCat.map(x => x[1]));
   return `<section class="panel"><div class="panel-head"><h4>Upcoming deadlines</h4></div>
-      ${up.length ? up.map(a => `<button type="button" class="mini-row" data-nav="#/tracker/app/${a.id}"><span class="grow"><span class="t" style="display:block">${esc(a.title)}</span><span class="s" style="display:block">${esc(a.org)}</span></span>${dueHTML(a.deadline)}</button>`).join('') : '<p class="sub" style="margin:0">No upcoming deadlines.</p>'}</section>
+      ${up.length ? up.map(a => `<button type="button" class="mini-row" data-nav="#/tracker/app/${a.id}"><span class="grow"><span class="t" style="display:block">${esc(a.title)}</span><span class="s" style="display:block">${esc(a.org)}</span></span>${dueHTML(a.deadline, a.status)}</button>`).join('') : '<p class="sub" style="margin:0">No upcoming deadlines.</p>'}</section>
     ${na.length ? `<section class="panel"><div class="panel-head"><h4>Next actions</h4><a class="hub-link" href="#/tracker/pipeline">All</a></div>
       ${na.map(x => `<button type="button" class="mini-row" data-nav="#/tracker/app/${x.app.id}"><span class="grow"><span class="t" style="display:block">${esc(x.task.title)}</span><span class="s" style="display:block">${esc(x.app.title)}</span></span></button>`).join('')}</section>` : ''}
     ${byCat.length ? `<section class="panel"><h4>By category</h4><div class="hbars">${byCat.map(([k, n]) => `<div class="hbar" style="grid-template-columns:90px minmax(0,1fr) 20px"><span>${CATS[k].label}</span><div class="bar ${CATS[k].c}"><i style="width:${n / max * 100}%"></i></div><b>${n}</b></div>`).join('')}</div></section>` : ''}`;
@@ -180,10 +181,10 @@ function listHTML(L) {
       return `<div class="tr-row ${on ? 'picked' : ''}" ${sel ? `role="checkbox" tabindex="0" data-action="sel-pick" data-id="${a.id}" aria-checked="${!!on}" aria-label="Select ${esc(a.title)}"` : 'role="listitem"'} ${sel ? '' : `data-nav="#/tracker/app/${a.id}"`}>
         <div class="tr-main">${sel ? `<span class="tr-check" aria-hidden="true">${on ? I.check : ''}</span>` : ''}<div class="tr-tx"><div class="tr-title">${esc(a.title)}</div><div class="tr-org">${catTag(a.category)}${prioHTML(a.priority)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(a.org || 'No organisation')}</span></div></div></div>
         <div class="tr-c">${stSelect(a)}</div>
-        <div class="tr-c">${dueHTML(a.deadline)}</div>
+        <div class="tr-c">${dueHTML(a.deadline, a.status)}</div>
         <div class="tr-c tr-prog">${p.total ? `<div class="bar"><i style="width:${p.pct}%"></i></div>${p.pct}%` : '<span class="faint">—</span>'}</div>
         <div class="more-menu"><button type="button" class="icon-btn" data-action="tr-rowmenu" data-id="${a.id}" aria-label="Options for ${esc(a.title)}">${I.dots}</button>${rowMenu(a)}</div>
-        <div class="tr-meta-m">${stSelect(a)}${dueHTML(a.deadline)}</div>
+        <div class="tr-meta-m">${stSelect(a)}${dueHTML(a.deadline, a.status)}</div>
       </div>`; }).join('')}
   </div>`;
 }
@@ -194,7 +195,7 @@ function boardHTML(L) {
         return `<article class="bcard" draggable="true" data-drag="${a.id}" data-nav="#/tracker/app/${a.id}" tabindex="0" aria-label="${esc(a.title)}">
           <div class="t">${esc(a.title)}</div><div class="o">${esc(a.org)}</div>
           <div class="r">${catTag(a.category)}${prioHTML(a.priority)}</div>
-          <div class="r">${dueHTML(a.deadline)}${p.total ? `<span class="sub">${p.pct}%</span>` : ''}</div>
+          <div class="r">${dueHTML(a.deadline, a.status)}${p.total ? `<span class="sub">${p.pct}%</span>` : ''}</div>
           ${p.total ? `<div class="bar"><i style="width:${p.pct}%"></i></div>` : ''}
           <div class="only-m" style="margin-top:4px">${stSelect(a)}</div>
         </article>`; }).join('') : '<div class="col-empty">Drop here</div>'}
@@ -214,7 +215,7 @@ function renderAppDetail(r) {
         <div class="more-menu"><button type="button" class="icon-btn" data-action="tr-rowmenu" data-id="${a.id}" aria-label="More">${I.dots}</button>${rowMenu(a)}</div></div>
       <h2>${esc(a.title)}</h2><div class="sub" style="font-size:14px">${esc(a.org || 'No organisation')}${a.location ? ' · ' + esc(a.location) : ''}</div>
       <div class="kv">
-        <div><div class="k">Deadline</div><div class="v">${a.deadline ? dueHTML(a.deadline) : '<span class="faint">None</span>'}</div></div>
+        <div><div class="k">Deadline</div><div class="v">${a.deadline ? dueHTML(a.deadline, a.status) : '<span class="faint">None</span>'}</div></div>
         <div><div class="k">Deadline date</div><div class="v">${a.deadline ? fmtDate(a.deadline) : '—'}</div></div>
         <div><div class="k">Priority</div><div class="v" style="display:flex;gap:6px;align-items:center">${prioHTML(a.priority)}${PRIORITY[a.priority]}</div></div>
         <div><div class="k">Updated</div><div class="v">${ago(a.updatedAt)}</div></div>
@@ -266,9 +267,14 @@ FORMS['tr-app'] = f => {
   const id = f.dataset.id;
   const before = id && appById(id)?.status;
   const a = trApi.save(data, id || null);
-  if (id && before !== data.status) { a.status = before; trApi.setStatus(id, data.status); }
-  if (!id) { generatePipeline(a); persist(); }
-  closeModal(); toast(id ? 'Saved' : 'Application added', 'check');
+  const changedStatus = id && before !== data.status;
+  if (changedStatus) { a.status = before; trApi.setStatus(id, data.status, 'Saved'); }
+  if (!id) {
+    generatePipeline(a);
+    if (PIPELINE_SUBMITTED.includes(a.status)) pipelineChange(a, at => completePreSubmission(a, at), { forceUndo: true });
+    else { persist(); toast('Application added', 'check'); }
+  } else if (!changedStatus) toast('Saved', 'check');
+  closeModal();
   if (!id) nav('#/tracker/app/' + a.id); else render();
 };
 
@@ -368,7 +374,7 @@ FORMS['tr-name'] = f => {
   S.guestName = v; if (CONFIG.demo && S.account) S.account.name = v || S.account.name; persist(); closeModal(); toast('Name updated', 'check'); render();
 };
 Object.assign(CHANGES, {
-  'tr-status': el => { trApi.setStatus(el.dataset.id, el.value); toast('Status: ' + ST[el.value].label, 'check'); render(); },
+  'tr-status': el => { trApi.setStatus(el.dataset.id, el.value); render(); },
   'tr-filter': el => { S.tr[el.dataset.k] = el.value; persist(); render(); },
   'tr-sync': el => { const j = S.journey[el.dataset.id]; if (j) { j.sync = el.checked; persist(); toast(el.checked ? 'Stage will follow this tracker' : 'Stage sync off', 'refresh'); } },
   'restore-file': el => restoreFromFile(el.files[0])
@@ -382,4 +388,4 @@ document.addEventListener('dragstart', e => { const c = e.target.closest?.('[dat
 document.addEventListener('dragend', e => { e.target.closest?.('[data-drag]')?.classList.remove('dragging'); $$('.col.drop-on').forEach(c => c.classList.remove('drop-on')); });
 document.addEventListener('dragover', e => { const col = e.target.closest?.('[data-drop]'); if (!col || !dragId) return; e.preventDefault(); $$('.col.drop-on').forEach(c => c !== col && c.classList.remove('drop-on')); col.classList.add('drop-on'); });
 document.addEventListener('drop', e => { const col = e.target.closest?.('[data-drop]'); if (!col || !dragId) return; e.preventDefault(); const id = dragId; dragId = null;
-  if (appById(id).status !== col.dataset.drop) { trApi.setStatus(id, col.dataset.drop); toast('Moved to ' + ST[col.dataset.drop].label, 'check'); } render(); });
+  if (appById(id).status !== col.dataset.drop) { trApi.setStatus(id, col.dataset.drop, 'Moved to ' + ST[col.dataset.drop].label); } render(); });

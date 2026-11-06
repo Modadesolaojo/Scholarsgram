@@ -63,25 +63,93 @@ const TEMPLATES = {
     ['Application', 'Final review', 'high', 'S'], ['Application', 'Submit', 'critical', 'S']
   ]
 };
+const TEMPLATE_TASK_KEYS = {
+  "Review programme requirements": "review_programme_requirements",
+  "Confirm the deadline": "confirm_the_deadline",
+  "Confirm faculty or supervisor requirements": "confirm_faculty_or_supervisor_requirements",
+  "Statement of Purpose": "statement_of_purpose",
+  "Personal Statement": "personal_statement",
+  "Research Statement or Proposal": "research_statement_or_proposal",
+  "Additional essays": "additional_essays",
+  "Writing sample or portfolio": "writing_sample_or_portfolio",
+  "Choose recommenders": "choose_recommenders",
+  "Send recommendation requests": "send_recommendation_requests",
+  "CV or resume": "cv_or_resume",
+  "Transcripts": "transcripts",
+  "Degree certificate": "degree_certificate",
+  "English-language evidence": "english_language_evidence",
+  "Standardized tests": "standardized_tests",
+  "Application form": "application_form",
+  "Application fee or fee waiver": "application_fee_or_fee_waiver",
+  "Programme-specific questions": "programme_specific_questions",
+  "Final review": "final_review",
+  "Submit application": "submit",
+  "Interview preparation": "interview_preparation",
+  "Check eligibility criteria": "check_eligibility_criteria",
+  "Main scholarship essay": "main_scholarship_essay",
+  "Leadership or impact statement": "leadership_or_impact_statement",
+  "Career goals statement": "career_goals_statement",
+  "Choose referees": "choose_referees",
+  "Request references": "request_references",
+  "Proof of admission or offer": "proof_of_admission",
+  "Financial need documents": "financial_need_documents",
+  "Interview": "interview",
+  "Read the call guidelines": "read_the_call_guidelines",
+  "Confirm eligibility and budget limits": "confirm_eligibility_and_budget_limits",
+  "Project summary": "project_summary",
+  "Detailed proposal": "detailed_proposal",
+  "Budget and justification": "budget_and_justification",
+  "Timeline and workplan": "timeline_and_workplan",
+  "Letters of support": "letters_of_support",
+  "Institutional approval": "institutional_approval",
+  "Respond to reviewer questions": "respond_to_reviewer_questions",
+  "Cover letter": "cover_letter",
+  "Portfolio or supporting material": "portfolio_or_supporting_material",
+  "Online assessment": "online_assessment",
+  "Recruiter screening": "recruiter_screening",
+  "Interview rounds": "interview_rounds",
+  "Final interview": "final_interview",
+  "References and background check": "references_and_background_check",
+  "Decision": "decision",
+  "Read the requirements": "read_the_requirements",
+  "Gather documents": "gather_documents",
+  "Write responses": "write_responses",
+  "Submit": "submit"
+};
+const PIPELINE_SUBMITTED = ['submitted', 'awaiting', 'interview', 'offer', 'rejected'];
+const PIPELINE_PROGRESS_DONE = [...PIPELINE_SUBMITTED, 'waitlisted'];
+const PIPELINE_NO_OVERDUE = ['interview', 'offer', 'rejected', 'waitlisted', 'withdrawn'];
+function inferPipelineKeys(a) {
+  const template = TEMPLATES[a.category] || TEMPLATES.general;
+  for (const t of a.pipeline || []) {
+    if (t.generated !== false && !Object.hasOwn(t, 'key') && template.some(row => row[1] === t.title)) t.key = TEMPLATE_TASK_KEYS[t.title];
+  }
+}
+const taskDeadlineApplies = (a, t) => !PIPELINE_NO_OVERDUE.includes(a.status) &&
+  !(t.phase === 'pre' && !PRE_SUBMIT.includes(a.status));
+const taskOverdue = (a, t) => taskDeadlineApplies(a, t) && !!t.due && daysUntil(t.due) < 0 &&
+  !['complete', 'not_required'].includes(t.status);
+const taskProgressDone = (a, t) => t.status === 'complete' ||
+  (t.phase === 'pre' && PIPELINE_PROGRESS_DONE.includes(a.status));
 const mkTask = (o = {}) => ({ id: uid(), title: '', group: 'Other', status: 'not_started', due: null, effort: 'M', importance: 'medium', notes: '',
   external: false, depType: '', url: '', generated: false, required: true, completedAt: null, phase: 'pre', ...o });
 function templateTasks(cat) {
   return (TEMPLATES[cat] || TEMPLATES.general).map(([group, title, importance, f, dep]) => mkTask({
-    title, group, importance, effort: (f.match(/[SML]/) || ['M'])[0], required: !f.includes('o'), external: f.includes('x'),
+    key: TEMPLATE_TASK_KEYS[title], title, group, importance, effort: (f.match(/[SML]/) || ['M'])[0], required: !f.includes('o'), external: f.includes('x'),
     depType: dep || '', phase: f.includes('p') ? 'post' : 'pre', generated: true
   }));
 }
-function generatePipeline(a) { if (!a.pipeline || !a.pipeline.length) a.pipeline = templateTasks(a.category); return a.pipeline; }
+function generatePipeline(a) { if (!a.pipeline || !a.pipeline.length) a.pipeline = templateTasks(a.category); inferPipelineKeys(a); return a.pipeline; }
 const groupsOf = a => [...new Set((a.pipeline || []).map(t => t.group))];
 
 /* ---------- progress ---------- */
 function progress(a) {
   const T = (a.pipeline || []).filter(t => t.status !== 'not_required');
   if (!T.length) return { pct: 0, done: 0, total: 0 };
-  const sum = T.reduce((s, t) => s + (TASK_WEIGHT[t.status] || 0), 0);
-  return { pct: Math.round(sum / T.length * 100), done: T.filter(t => t.status === 'complete').length, total: T.length };
+  const sum = T.reduce((s, t) => s + (taskProgressDone(a, t) ? 1 : TASK_WEIGHT[t.status] || 0), 0);
+  return { pct: Math.round(sum / T.length * 100), done: T.filter(t => taskProgressDone(a, t)).length, total: T.length };
 }
-const groupProgress = (a, g) => progress({ pipeline: a.pipeline.filter(t => t.group === g) });
+const groupProgress = (a, g) => progress({ status: a.status, pipeline: a.pipeline.filter(t => t.group === g) });
 
 /* ---------- Recommended Next Action ---------- */
 function scoreTask(a, t) {
@@ -94,7 +162,7 @@ function scoreTask(a, t) {
   if (t.external && t.status === 'not_started') { s += 18; why.unshift(`Depends on ${t.depType ? 'a ' + t.depType.toLowerCase() : 'someone else'}, so starting early reduces risk`); }
   if (t.status === 'ready') { s += 14; why.unshift('Almost done. Finishing it clears a requirement'); }
   else if (t.status === 'in_progress') { s += 8; why.push('Already in progress'); }
-  if (t.due) {
+  if (t.due && taskDeadlineApplies(a, t)) {
     const d = daysUntil(t.due);
     if (d < 0) { s += 40; why.unshift('This task is overdue'); }
     else if (d <= 3) { s += 26; why.unshift(`Task due in ${d} day${d === 1 ? '' : 's'}`); }
@@ -125,7 +193,7 @@ function globalNextActions(n = 3) {
 const tstSelect = (a, t) => `<select class="st ${TST[t.status].c}" data-change="pl-status" data-stop data-app="${a.id}" data-id="${t.id}" aria-label="Status of ${esc(t.title)}">${TASK_ST.map(([k, l]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
 function taskRow(a, t) {
   const cls = t.status === 'complete' ? 'done' : t.status === 'not_required' ? 'nr' : '';
-  const od = t.due && daysUntil(t.due) < 0 && !['complete', 'not_required'].includes(t.status);
+  const od = taskOverdue(a, t);
   const meta = [
     t.due ? `<span class="${od ? 'od' : ''}">${I.cal}${od ? 'Overdue · ' : ''}${fmtDate(t.due)}</span>` : '',
     `<span>${I.clock}${EFFORT[t.effort]}</span>`,
@@ -147,6 +215,7 @@ function pipelineHTML(a) {
       <div class="more-menu"><button type="button" class="icon-btn" data-action="pl-menu" aria-label="Pipeline options">${I.dots}</button>${UI.menu === 'pl' ? `<div class="dd glass" role="menu">
         <button type="button" data-action="pl-add" data-app="${a.id}">${I.plus}Add requirement</button>
         <button type="button" data-action="pl-hide-nr">${hideNR ? I.eye + 'Show not required' : I.eyeOff + 'Hide not required'}</button>
+        <button type="button" data-action="pl-all-done" data-app="${a.id}">${I.check}Mark all as done</button>
         <button type="button" data-action="pl-regen" data-app="${a.id}">${I.refresh}Add missing template items</button></div>` : ''}</div>
     </section>
     ${na ? `<section class="card next-card" aria-labelledby="naT"><div class="lab">${I.bolt}Recommended next action</div>
@@ -172,10 +241,67 @@ function pipelineOverview() {
       <p class="page-sub">The work inside each application, ranked by what to do next.</p></div></div>` +
     (L.length ? L.map(({ a, na, p }) => `<article class="card pl-card" data-nav="#/tracker/app/${a.id}">
         <div class="top-r"><span class="t">${esc(a.title)}</span>${catTag(a.category)}</div>
-        <div class="row" style="margin-top:8px;gap:12px;flex-wrap:nowrap"><div class="bar" style="flex:1"><i style="width:${p.pct}%"></i></div><span class="sub" style="white-space:nowrap">${p.pct}% · ${p.done}/${p.total}</span>${dueHTML(a.deadline)}</div>
+        <div class="row" style="margin-top:8px;gap:12px;flex-wrap:nowrap"><div class="bar" style="flex:1"><i style="width:${p.pct}%"></i></div><span class="sub" style="white-space:nowrap">${p.pct}% · ${p.done}/${p.total}</span>${dueHTML(a.deadline, a.status)}</div>
         ${na ? `<div class="na">${I.bolt}<span><b>${esc(na.task.title)}</b> · ${esc(na.why[0])}</span></div>` : ''}
       </article>`).join('')
       : emptyBox('pipeline', 'Active applications show their requirements and next steps here.<div style="margin-top:12px"><button type="button" class="btn btn-primary btn-sm" data-action="tr-add">Add application</button></div>', 'No active applications'));
+}
+
+/* Forward-only rules run only on explicit local actions, never during load/render. */
+function completePipelineTask(t, at) {
+  if (t.status === 'complete' || t.status === 'not_required') return;
+  t.status = 'complete'; t.completedAt = at;
+}
+function completePreSubmission(a, at) {
+  for (const t of a.pipeline || []) {
+    if ((t.required && t.phase === 'pre') || t.key === 'submit') completePipelineTask(t, at);
+  }
+}
+function applyTaskCompletion(a, t, at) {
+  if (t.key === 'submit') {
+    completePreSubmission(a, at);
+    if (PRE_SUBMIT.includes(a.status)) a.status = 'submitted';
+  } else {
+    const prerequisite = { request_references: 'choose_referees', send_recommendation_requests: 'choose_recommenders' }[t.key];
+    if (prerequisite) for (const earlier of a.pipeline) if (earlier.key === prerequisite) completePipelineTask(earlier, at);
+  }
+}
+function pipelineChange(a, change, { primaryId, message = 'Complete', forceUndo = false } = {}) {
+  inferPipelineKeys(a);
+  const capture = (o, k) => ({ present: Object.hasOwn(o, k), value: o[k] });
+  const fields = ['status', 'completedAt'];
+  const before = new Map((a.pipeline || []).map(t => [t.id, Object.fromEntries(fields.map(k => [k, capture(t, k)]))]));
+  const status = capture(a, 'status'), updated = capture(a, 'updatedAt');
+  const at = now(); change(at); a.updatedAt = at;
+  const changes = (a.pipeline || []).flatMap(t => {
+    const was = before.get(t.id); if (!was) return [];
+    const changed = fields.filter(k => was[k].present !== Object.hasOwn(t, k) || was[k].value !== t[k]);
+    return changed.length ? [{ id: t.id, before: was, after: Object.fromEntries(changed.map(k => [k, capture(t, k)])) }] : [];
+  });
+  const afterStatus = a.status, afterUpdated = a.updatedAt;
+  const additional = changes.filter(c => c.id !== primaryId).length;
+  persist(true);
+  if (!forceUndo && !additional && status.value === a.status) { toast(message, 'check'); return; }
+  toast('Also marked ' + additional + ' earlier requirements as done', 'check', () => {
+    const app = appById(a.id); if (!app) return;
+    const restore = (o, k, v) => { if (v.present) o[k] = v.value; else delete o[k]; };
+    for (const c of changes) {
+      const task = (app.pipeline || []).find(t => t.id === c.id); if (!task) continue;
+      // A later requirement edit wins over an older Undo; unrelated fields are never replaced.
+      if (!Object.keys(c.after).every(k => Object.hasOwn(task, k) === c.after[k].present && task[k] === c.after[k].value)) continue;
+      for (const k of Object.keys(c.after)) restore(task, k, c.before[k]);
+    }
+    if (status.value !== afterStatus && app.status === afterStatus) restore(app, 'status', status);
+    if (app.updatedAt === afterUpdated) restore(app, 'updatedAt', updated);
+    persist(true); render();
+  });
+}
+function setPipelineApplicationStatus(a, status, message) {
+  if (a.status === status) return;
+  pipelineChange(a, at => {
+    a.status = status;
+    if (PIPELINE_SUBMITTED.includes(status)) completePreSubmission(a, at);
+  }, { message, forceUndo: PIPELINE_SUBMITTED.includes(status) });
 }
 
 /* ---------- task modal ---------- */
@@ -211,13 +337,31 @@ FORMS['pl-task'] = f => {
     importance: d.get('importance'), phase: d.get('phase'), required: !!d.get('required'), external: !!d.get('external'), depType: d.get('depType') || '', url, notes: (d.get('notes') || '').trim() };
   if (data.depType && !data.external) data.external = true;
   let t;
-  if (f.dataset.id) { t = a.pipeline.find(x => x.id === f.dataset.id); if (data.status === 'complete' && t.status !== 'complete') data.completedAt = now(); Object.assign(t, data); }
-  else { t = mkTask({ ...data, completedAt: data.status === 'complete' ? now() : null }); a.pipeline.push(t); }
-  a.updatedAt = now(); UI.plFresh = t.id; persist(); closeModal(); toast(f.dataset.id ? 'Requirement saved' : 'Requirement added', 'check'); render();
+  inferPipelineKeys(a);
+  if (f.dataset.id) {
+    t = a.pipeline.find(x => x.id === f.dataset.id);
+    const completing = data.status === 'complete' && t.status !== 'complete';
+    pipelineChange(a, at => {
+      Object.assign(t, data);
+      if (completing) { t.completedAt = at; applyTaskCompletion(a, t, at); }
+      else if (data.status !== 'complete') t.completedAt = null;
+    }, { primaryId: t.id, message: 'Requirement saved', forceUndo: completing && t.key === 'submit' });
+  } else {
+    t = mkTask({ ...data, completedAt: data.status === 'complete' ? now() : null }); a.pipeline.push(t);
+    a.updatedAt = now(); persist(); toast('Requirement added', 'check');
+  }
+  UI.plFresh = t.id; closeModal(); render();
 };
 function setTaskStatus(appId, taskId, s) {
   const a = appById(appId), t = a.pipeline.find(x => x.id === taskId); if (!t) return;
-  t.status = s; t.completedAt = s === 'complete' ? now() : null; a.updatedAt = now(); UI.plFresh = t.id; persist();
+  if (t.status === s) return;
+  inferPipelineKeys(a);
+  const completing = s === 'complete';
+  pipelineChange(a, at => {
+    t.status = s; t.completedAt = completing ? at : null;
+    if (completing) applyTaskCompletion(a, t, at);
+  }, { primaryId: t.id, message: TST[s].label, forceUndo: completing && t.key === 'submit' });
+  UI.plFresh = t.id;
 }
 Object.assign(ACTIONS, {
   'pl-task': a => taskForm(a.dataset.app, a.dataset.id),
@@ -227,7 +371,15 @@ Object.assign(ACTIONS, {
   'pl-regen': a => { UI.menu = null; const app = appById(a.dataset.app), have = new Set(app.pipeline.map(t => t.title.toLowerCase()));
     const add = templateTasks(app.category).filter(t => !have.has(t.title.toLowerCase())); app.pipeline.push(...add); persist();
     toast(add.length ? `Added ${add.length} template item${add.length > 1 ? 's' : ''}` : 'Nothing missing from the template', 'refresh'); render(); },
-  'pl-set': a => { setTaskStatus(a.dataset.app, a.dataset.id, a.dataset.s); toast(TST[a.dataset.s].label, 'check'); render(); },
+  'pl-all-done': el => {
+    UI.menu = null; const a = appById(el.dataset.app);
+    pipelineChange(a, at => {
+      for (const t of a.pipeline) completePipelineTask(t, at);
+      if (a.pipeline.some(t => t.key === 'submit' && t.status === 'complete') && PRE_SUBMIT.includes(a.status)) a.status = 'submitted';
+    }, { forceUndo: true });
+    render();
+  },
+  'pl-set': a => { setTaskStatus(a.dataset.app, a.dataset.id, a.dataset.s); render(); },
   'pl-del': a => { const app = appById(a.dataset.app); app.pipeline = app.pipeline.filter(t => t.id !== a.dataset.id); persist(); closeModal(); toast('Requirement deleted', 'trash'); render(); }
 });
 CHANGES['pl-status'] = el => { setTaskStatus(el.dataset.app, el.dataset.id, el.value); render(); };
