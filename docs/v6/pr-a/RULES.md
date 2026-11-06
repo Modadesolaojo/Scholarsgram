@@ -44,5 +44,6 @@ The existing 52-test regression suite remains in scope. Nineteen new Playwright 
 - Requirement-form un-completion clears its completion timestamp without cascading.
 - Existing status wrappers pass through the original notification text, avoiding duplicate toasts.
 - A delayed Offer congratulations prompt is suppressed if Undo has already restored another status.
+- The existing login test waits for modal autofocus before typing, preventing fixture field-clobbering without changing Auth code.
 
 Rollback: revert this app PR/deploy the previous frontend. Do not reset storage or remove locally saved records; added task keys are harmless metadata to the previous version. No database rollback is involved.

@@ -3,6 +3,8 @@ const { mockAuth } = require('./auth-mock.cjs');
 const HOST = 'https://scholarsgram.vercel.app';
 async function login(page) {
   await page.goto(HOST); await page.locator('.ld-cta [data-action="land-signin"]').click();
+  // Wait for the existing delayed modal autofocus before typing into either field.
+  await expect(page.locator('#acEmail')).toBeFocused();
   await page.fill('#acEmail','tester@example.test');
   await page.fill('#pw-password','Correct123');
   await page.locator('[data-form="auth-login"] button[type="submit"]').click();
