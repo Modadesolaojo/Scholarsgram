@@ -1,7 +1,7 @@
 /* =====================================================================
    ScholarsGram v6 · sankeyshare.js — download the Sankey as an image,
    and share it to a cohort as a "Progress" post.
-   Only category + current stage per application are shared — never
+   Only category + recorded stages per application are shared — never
    titles, organisations, deadlines or notes.
    ===================================================================== */
 
@@ -54,7 +54,7 @@ async function downloadSankey() {
   const svgEl = $('#sankeyCard .sankey'); if (!svgEl) return;
   try {
     const name = displayName();
-    const png = await sankeyPNG(svgEl, { title: name ? `${name}'s application journey` : 'My application journey', subtitle: sankeySubtitle(S.apps) });
+    const png = await sankeyPNG(svgEl, { title: name ? `${name}'s application journey` : 'My application journey', subtitle: sankeySubtitle(journeyApps()) });
     const file = `scholarsgram-journey-${toDateInput(now())}.png`;
     modal(`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="dlT" style="max-width:640px"><div class="m-head"><h3 id="dlT">Your Sankey image</h3>${xBtn}</div>
       <div class="m-body"><img src="${png}" alt="Sankey chart of your applications by category and stage" class="sk-img">
@@ -67,10 +67,10 @@ function shareSankeyModal() {
   if (!signedIn()) { toast('Sign in to share with your cohorts', 'lock'); openAccount('login'); return; }
   if (!S.me || !S.account.adultConfirmed) { closeModal(); nav('#/cohorts'); toast('Set up Cohorts first, then share', 'cohorts'); return; }
   const ids = joinedIds(); if (!ids.length) { closeModal(); nav('#/cohorts/discover'); toast('Join a cohort first', 'compass'); return; }
-  const snap = S.apps.map(a => [a.category, a.status]);
+  const snap = journeyShareData(journeyApps());
   modal(`<form class="modal" data-form="sk-share" role="dialog" aria-modal="true" aria-labelledby="ssT" style="max-width:600px"><div class="m-head"><h3 id="ssT">Share your journey</h3>${xBtn}</div>
-    <div class="m-body"><div class="sk-prev">${sankeySVG(snap.map(([category, status]) => ({ category, status })))}</div>
-      <p class="note" style="margin:8px 0 12px">${I.shield}<span>Only categories and current stages are shared. Never titles, organisations, deadlines or notes.</span></p>
+    <div class="m-body"><div class="sk-prev" style="overflow-x:auto">${sankeySVG(snap)}</div>
+      <p class="note" style="margin:8px 0 12px">${I.shield}<span>Only categories and recorded stages are shared. Never titles, organisations, deadlines or notes.</span></p>
       <label class="lbl" for="skCohort">Post to</label><select id="skCohort" name="cohort" class="field">${ids.map(id => `<option value="${id}">${esc(opp(id).name)}</option>`).join('')}</select>
       <label class="lbl" for="skTitle">Title</label><input id="skTitle" name="title" class="field" maxlength="200" value="My application journey so far">
       <label class="lbl" for="skBody">Add a note <span class="opt">optional</span></label><textarea id="skBody" name="body" class="field" rows="3" maxlength="2000" placeholder="What's working, what's stuck, what you'd do differently"></textarea>
@@ -80,10 +80,17 @@ function shareSankeyModal() {
 FORMS['sk-share'] = f => {
   const title = f.title.value.trim(); if (title.length < 3) { f.title.classList.add('bad'); f.title.focus(); return; }
   const p = api.createPost({ cohort: f.cohort.value, kind: 'Progress', title, body: f.body.value.trim(), anon: f.anon.checked });
-  p.chart = S.apps.map(a => [a.category, a.status]); persist();
+  p.chart = journeyShareData(journeyApps()); persist();
   closeModal(); toast('Shared to ' + opp(p.cohort).name, 'check'); nav('#/cohorts/post/' + p.id);
 };
-const postChartHTML = (p, detail) => (p.chart && p.chart.length ? `<div class="p-chart">${sankeySVG(p.chart.map(([category, status]) => ({ category, status })))}</div>` : '') +
+// Existing Progress posts retain their aggregate chart; no titles, IDs, dates or notes.
+function journeyShareData(apps) {
+  return apps.map(a => ({ category: a.category, status: a.status,
+    statusHistory: (a.statusHistory || []).map(h => ({ status: h.status, ...(h.inferred ? { inferred: true } : {}) })) }));
+}
+const readJourneyShare = chart => chart.map(a => Array.isArray(a) ?
+  { category: a[0], status: a[1], statusHistory: [{status:a[1],inferred:true}] } : a);
+const postChartHTML = (p, detail) => (p.chart && p.chart.length ? `<div class="p-chart" style="overflow-x:auto">${sankeySVG(readJourneyShare(p.chart))}</div>` : '') +
   (p.list && p.list.rows?.length ? `<div class="p-list">${listTable(p.list, detail ? 0 : 4)}</div>` : '');
 Object.assign(ACTIONS, {
   'sk-download': () => downloadSankey(),
