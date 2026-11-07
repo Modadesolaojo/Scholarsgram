@@ -260,9 +260,9 @@ function stateToPersist() {
 const persist = (immediate = false) => { clearTimeout(saveT); const save = () => { try { localStorage.setItem(STORE, JSON.stringify(stateToPersist())); } catch (e) { console.warn('Save failed', e); } }; if (immediate === true) save(); else saveT = setTimeout(save, 120); };
 function freshState() {
   return v6Defaults({
-    v: 6, started: false, guestName: '', theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+    v: 6, trackerVersion: 1, started: false, guestName: '', theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
     account: null, cloud: { lastMerge: null },
-    apps: [], tr: { view: 'list', sort: 'deadline', status: 'all', cat: 'all', q: '' },
+    apps: [], tr: { view: 'list', sort: 'deadline', status: 'all', cat: 'all', year: 'all', q: '' },
     hubItems: seedHubItems(), hubSubs: seedHubSubs(), hubLog: [],
     reports: seedReports(), audit: [],
     ...seedCohorts()
@@ -286,7 +286,8 @@ function migrateV6(old) { old.v = 6; return old; }
 function loadState() {
   try { S = JSON.parse(localStorage.getItem(STORE)); } catch { S = null; }
   if (!S && !CONFIG.demo) { try { const old = JSON.parse(localStorage.getItem(STORE_V5)); if (old && old.v === 5) S = migrateV6(old); } catch { S = null; } }
-  if (!S || S.v !== 6) S = freshState();
+  if (!S || !Array.isArray(S.apps)) S = freshState();
+  migrateTrackerState(S);
   v6Defaults(S);
   if (!CONFIG.demo) { productionState(S); if (typeof AUTH_SERVICE !== 'undefined' && authVerified()) authMirrorProfile(); }
   for (const a of S.apps || []) inferPipelineKeys(a);

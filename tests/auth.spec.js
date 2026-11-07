@@ -98,6 +98,7 @@ test('SDK session survives refresh and a confirmed sign-out preserves all guest 
   await page.evaluate(async()=>{
     S.apps=[{id:'local-real',title:'Private application',category:'general',status:'withdrawn',priority:2,createdAt:1,updatedAt:1,pipeline:[{id:'completed',status:'complete'}],notes:'Private notes'}];
     S.hubSubs=[{id:'draft-real',owner:'guest',status:'draft',type:'opportunity',fields:{title:'Private draft'}}];
+    S.apps.forEach(a=>trackerAppDefaults(a));
     persist();await docs.add(new File(['original document bytes'],'local.txt',{type:'text/plain'}),'local-real');
   });
   await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem(STORE)).apps.length)).toBe(1);

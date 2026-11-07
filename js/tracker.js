@@ -71,14 +71,65 @@ function seedApps() {
   return apps;
 }
 
+/* Local Tracker metadata. No backend calls or inferred transitions. */
+const TRACKER_STATE_VERSION = 1;
+const defaultCycleYear = a => a.deadline && Number.isFinite(+a.deadline) ? new Date(+a.deadline).getFullYear() : new Date().getFullYear();
+function trackerAppDefaults(a, fresh = false) {
+  if (!Number.isInteger(a.cycleYear)) a.cycleYear = defaultCycleYear(a);
+  if (!Number.isInteger(a.attempt) || a.attempt < 1 || a.attempt > 10) a.attempt = 1;
+  if (!Array.isArray(a.statusHistory)) a.statusHistory = [{ status: a.status, at: fresh ? a.createdAt : a.updatedAt ?? null, ...(fresh ? {} : { inferred: true }) }];
+  if (typeof a.linkedId !== 'string' || !a.linkedId) a.linkedId = null;
+  return a;
+}
+function clearInvalidTrackerLinks(apps = S.apps) {
+  const admissions = new Set(apps.filter(a => a.category === 'admission').map(a => a.id));
+  for (const a of apps) if (a.linkedId && (!['scholarship', 'grant'].includes(a.category) || a.linkedId === a.id || !admissions.has(a.linkedId))) a.linkedId = null;
+}
+function migrateTrackerState(s) {
+  for (const a of s.apps || []) trackerAppDefaults(a);
+  clearInvalidTrackerLinks(s.apps || []);
+  s.tr = s.tr || {}; if (s.tr.year == null) s.tr.year = 'all';
+  s.trackerVersion = TRACKER_STATE_VERSION; return s;
+}
+const trackerYear = a => Number.isInteger(a.cycleYear) ? a.cycleYear : defaultCycleYear(a);
+const applicationMeta = a => trackerYear(a) + (a.attempt > 1 ? ' · ' + a.attempt + (a.attempt === 2 ? 'nd' : a.attempt === 3 ? 'rd' : 'th') + ' attempt' : '');
+function readyAdmissionProof(a, at) {
+  if (!['scholarship', 'grant'].includes(a.category)) return false;
+  inferPipelineKeys(a);
+  if (!a.pipeline) a.pipeline = templateTasks(a.category);
+  let proof = a.pipeline.find(t => t.key === 'proof_of_admission');
+  if (!proof) { proof = mkTask({ key: 'proof_of_admission', title: 'Proof of admission or offer', group: a.category === 'grant' ? 'Support' : 'Documents', required: false, generated: true }); a.pipeline.push(proof); }
+  if (['ready', 'complete', 'not_required'].includes(proof.status)) return false;
+  proof.status = 'ready'; proof.completedAt = null; a.updatedAt = at; return true;
+}
+function admissionOfferNotice(admission, at) {
+  if (admission.category !== 'admission' || admission.status !== 'offer') return '';
+  const changed = S.apps.filter(a => a.linkedId === admission.id && readyAdmissionProof(a, at));
+  return changed.length ? ' · Proof of admission or offer is Ready for ' + changed.length + ' linked application' + (changed.length === 1 ? '' : 's') : '';
+}
+function savedLinkNotice(a, previousLink, at) {
+  if (!a.linkedId || a.linkedId === previousLink) return '';
+  const admission = appById(a.linkedId);
+  return admission?.category === 'admission' && admission.status === 'offer' && readyAdmissionProof(a, at) ? ' · Proof of admission or offer is Ready' : '';
+}
+
 /* ---------- mutations (production: cloud copy mirrors these when signed in) ---------- */
 const trApi = {
   save(data, id) {
-    if (id) { const a = appById(id); Object.assign(a, data, { updatedAt: now() }); persist(); return a; }
+    UI.trSaveNotice = '';
+    if (id) {
+      const a = trackerAppDefaults(appById(id)), status = a.status, previousLink = a.linkedId;
+      Object.assign(a, data, { status, updatedAt: now() }); trackerAppDefaults(a); clearInvalidTrackerLinks();
+      UI.trSaveNotice = savedLinkNotice(a, previousLink, now());
+      if (data.status && data.status !== status) trApi.setStatus(id, data.status, 'Saved' + UI.trSaveNotice);
+      else persist(true);
+      return a;
+    }
     const a = { id: uid(), createdAt: now(), updatedAt: now(), pipeline: null, location: '', url: '', notes: '', ...data };
-    S.apps.unshift(a); persist(); return a;
+    trackerAppDefaults(a, true); S.apps.unshift(a); clearInvalidTrackerLinks();
+    UI.trSaveNotice = savedLinkNotice(a, null, now()); persist(true); return a;
   },
-  remove(id) { S.apps = S.apps.filter(a => a.id !== id); persist(); docsDetachApp(id); },
+  remove(id) { S.apps = S.apps.filter(a => a.id !== id); clearInvalidTrackerLinks(); persist(true); docsDetachApp(id); },
   setStatus(id, status, message = 'Status: ' + ST[status].label) {
     const a = appById(id); if (!a || a.status === status) return;
     setPipelineApplicationStatus(a, status, message);
@@ -94,8 +145,8 @@ const trackerToStage = s => ({ planning: 0, preparing: 1, submitted: 2, awaiting
 
 /* ---------- filtering ---------- */
 function filteredApps() {
-  const { q, status, cat, sort } = S.tr, ql = (q || '').toLowerCase();
-  let L = S.apps.filter(a => (status === 'all' || (status === 'active' ? isActive(a) : a.status === status)) && (cat === 'all' || a.category === cat));
+  const { q, status, cat, sort, year = 'all' } = S.tr, ql = (q || '').toLowerCase();
+  let L = S.apps.filter(a => (status === 'all' || (status === 'active' ? isActive(a) : a.status === status)) && (cat === 'all' || a.category === cat) && (year === 'all' || trackerYear(a) === +year));
   if (ql) L = L.filter(a => (a.title + ' ' + a.org + ' ' + a.notes).toLowerCase().includes(ql));
   const dl = a => a.deadline ?? Infinity;
   L.sort(sort === 'priority' ? (a, b) => b.priority - a.priority || dl(a) - dl(b)
@@ -163,6 +214,7 @@ function renderApps(r) {
       <label class="search-in">${I.search}<input type="search" data-input="tr-q" value="${esc(t.q)}" placeholder="Search title, organisation, notes" aria-label="Search applications"></label>
       <select class="sel" data-change="tr-filter" data-k="status" aria-label="Filter by status"><option value="all">All statuses</option><option value="active" ${t.status === 'active' ? 'selected' : ''}>Active only</option>${STATUSES.map(([k, l]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <select class="sel" data-change="tr-filter" data-k="cat" aria-label="Filter by category"><option value="all">All categories</option>${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${t.cat === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+      <select class="sel" data-change="tr-filter" data-k="year" aria-label="Year"><option value="all">All years</option>${[...new Set(all.map(trackerYear))].sort((a,b)=>b-a).map(y=>`<option value="${y}" ${+t.year === y ? 'selected' : ''}>${y}</option>`).join('')}</select>
       <select class="sel" data-change="tr-filter" data-k="sort" aria-label="Sort"><option value="deadline" ${t.sort === 'deadline' ? 'selected' : ''}>Deadline, soonest</option><option value="priority" ${t.sort === 'priority' ? 'selected' : ''}>Priority, highest</option><option value="updated" ${t.sort === 'updated' ? 'selected' : ''}>Recently updated</option><option value="title" ${t.sort === 'title' ? 'selected' : ''}>Title A–Z</option></select>
       ${t.view === 'list' && L.length ? `<button type="button" class="btn btn-ghost btn-sm sel-toggle ${UI.sel ? 'on' : ''}" data-action="${UI.sel ? 'sel-done' : 'sel-start'}" aria-pressed="${!!UI.sel}">${I.checkCircle}<span class="hide-xs">${UI.sel ? 'Selecting' : 'Select'}</span></button>` : ''}
       <div class="seg" role="group" aria-label="View"><button type="button" class="${t.view === 'list' ? 'on' : ''}" data-action="tr-view" data-v="list" aria-pressed="${t.view === 'list'}">${I.list}<span class="hide-xs">List</span></button><button type="button" class="${t.view === 'board' ? 'on' : ''}" data-action="tr-view" data-v="board" aria-pressed="${t.view === 'board'}">${I.board}<span class="hide-xs">Board</span></button></div>
@@ -188,7 +240,7 @@ function listHTML(L) {
     ${L.map(a => { const p = progress(a);
       const on = sel && sel.has(a.id);
       return `<div class="tr-row ${on ? 'picked' : ''}" ${sel ? `role="checkbox" tabindex="0" data-action="sel-pick" data-id="${a.id}" aria-checked="${!!on}" aria-label="Select ${esc(a.title)}"` : 'role="listitem"'} ${sel ? '' : `data-nav="#/tracker/app/${a.id}"`}>
-        <div class="tr-main">${sel ? `<span class="tr-check" aria-hidden="true">${on ? I.check : ''}</span>` : ''}<div class="tr-tx"><div class="tr-title">${esc(a.title)}</div><div class="tr-org">${catTag(a.category)}${prioHTML(a.priority)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(a.org || 'No organisation')}</span></div></div></div>
+        <div class="tr-main">${sel ? `<span class="tr-check" aria-hidden="true">${on ? I.check : ''}</span>` : ''}<div class="tr-tx"><div class="tr-title">${esc(a.title)}</div><div class="sub">${esc(applicationMeta(a))}</div><div class="tr-org">${catTag(a.category)}${prioHTML(a.priority)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(a.org || 'No organisation')}</span></div></div></div>
         <div class="tr-c">${stSelect(a)}</div>
         <div class="tr-c">${dueHTML(a.deadline, a.status)}</div>
         <div class="tr-c tr-prog">${p.total ? `<div class="bar"><i style="width:${p.pct}%"></i></div>${p.pct}%` : '<span class="faint">—</span>'}</div>
@@ -202,7 +254,7 @@ function boardHTML(L) {
     return `<section class="col ${c}" data-drop="${k}" aria-label="${l}"><div class="col-head"><i></i>${l}<span class="n">${col.length}</span></div>
       ${col.length ? col.map(a => { const p = progress(a);
         return `<article class="bcard" draggable="true" data-drag="${a.id}" data-nav="#/tracker/app/${a.id}" tabindex="0" aria-label="${esc(a.title)}">
-          <div class="t">${esc(a.title)}</div><div class="o">${esc(a.org)}</div>
+          <div class="t">${esc(a.title)}</div><div class="o">${esc(a.org)}</div><div class="sub">${esc(applicationMeta(a))}</div>
           <div class="r">${catTag(a.category)}${prioHTML(a.priority)}</div>
           <div class="r">${dueHTML(a.deadline, a.status)}${p.total ? `<span class="sub">${p.pct}%</span>` : ''}</div>
           ${p.total ? `<div class="bar"><i style="width:${p.pct}%"></i></div>` : ''}
@@ -222,7 +274,7 @@ function renderAppDetail(r) {
       <div class="row">${catTag(a.category)}${stSelect(a)}<span class="spacer"></span>
         <button type="button" class="btn btn-ghost btn-sm" data-action="tr-edit" data-id="${a.id}">${I.edit}Edit</button>
         <div class="more-menu"><button type="button" class="icon-btn" data-action="tr-rowmenu" data-id="${a.id}" aria-label="More">${I.dots}</button>${rowMenu(a)}</div></div>
-      <h2>${esc(a.title)}</h2><div class="sub" style="font-size:14px">${esc(a.org || 'No organisation')}${a.location ? ' · ' + esc(a.location) : ''}</div>
+      <h2>${esc(a.title)}</h2><div class="sub" style="font-size:14px">${esc(a.org || 'No organisation')}${a.location ? ' · ' + esc(a.location) : ''}</div><div class="sub">${esc(applicationMeta(a))}</div>
       <div class="kv">
         <div><div class="k">Deadline</div><div class="v">${a.deadline ? dueHTML(a.deadline, a.status) : '<span class="faint">None</span>'}</div></div>
         <div><div class="k">Deadline date</div><div class="v">${a.deadline ? fmtDate(a.deadline) : '—'}</div></div>
@@ -248,6 +300,10 @@ const matchCohort = a => {
 };
 
 /* ---------- modals ---------- */
+function cycleYearOptions(a) {
+  const current = new Date().getFullYear(), selected = trackerYear(a);
+  return [...new Set([current-2,current-1,current,current+1,current+2,selected])].sort((a,b)=>a-b).map(y => '<option value="' + y + '" ' + (y === selected ? 'selected' : '') + '>' + y + '</option>').join('');
+}
 function appForm(id, preset = {}) {
   const a = id ? appById(id) : { title: '', org: '', category: 'scholarship', status: 'planning', priority: 2, deadline: null, location: '', url: '', notes: '', ...preset };
   modal(`<form class="modal" data-form="tr-app" data-id="${id || ''}" novalidate role="dialog" aria-modal="true" aria-labelledby="afT">
@@ -255,9 +311,12 @@ function appForm(id, preset = {}) {
     <div class="m-body"><div class="form-grid">
       <div class="full"><label class="lbl" for="afTitle">Title</label><input id="afTitle" class="field" name="title" maxlength="120" value="${esc(a.title)}" placeholder="e.g. MSc Chemical Engineering" required></div>
       <div class="full"><label class="lbl" for="afOrg">Organisation <span class="opt">optional</span></label><input id="afOrg" class="field" name="org" maxlength="120" value="${esc(a.org)}" placeholder="University, funder or company"></div>
-      <div><label class="lbl" for="afCat">Category</label><select id="afCat" class="field" name="category">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${a.category === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
+      <div><label class="lbl" for="afCat">Category</label><select id="afCat" class="field" name="category" data-change="af-category">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${a.category === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
       <div><label class="lbl" for="afSt">Status</label><select id="afSt" class="field" name="status">${STATUSES.map(([k, l]) => `<option value="${k}" ${a.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div><label class="lbl" for="afDl">Deadline <span class="opt">optional</span></label><input id="afDl" class="field" type="date" name="deadline" value="${toDateInput(a.deadline)}"></div>
+      <div><label class="lbl" for="afDl">Deadline <span class="opt">optional</span></label><input id="afDl" class="field" type="date" name="deadline" value="${toDateInput(a.deadline)}" data-change="af-deadline"></div>
+      <div><label class="lbl" for="afYear">Which year or cycle?</label><select id="afYear" class="field" name="cycleYear" data-change="af-year">${cycleYearOptions(a)}</select></div>
+      <div><label class="lbl" for="afAttempt">Is this your first time applying?</label><select id="afAttempt" class="field" name="attempt" data-change="af-attempt">${[[1,'First time'],[2,'Second time'],[3,'Third time or more']].map(([n,label])=>'<option value="'+n+'" '+((a.attempt || 1) === n || (n === 3 && a.attempt > 3) ? 'selected' : '')+'>'+label+'</option>').join('')}</select></div>
+      <div class="full" id="afLinkedField" ${['scholarship','grant'].includes(a.category) ? '' : 'hidden'}><label class="lbl" for="afLinked">Linked admission application <span class="opt">optional</span></label><select id="afLinked" class="field" name="linkedId"><option value="">None</option>${S.apps.filter(x=>x.category==='admission' && x.id!==id).map(x=>'<option value="'+esc(x.id)+'" '+(a.linkedId===x.id?'selected':'')+'>'+esc(x.title)+'</option>').join('')}</select></div>
       <div><span class="lbl">Priority</span><div class="seg" role="radiogroup" aria-label="Priority" id="afPrio">${[1, 2, 3].map(p => `<button type="button" role="radio" aria-checked="${a.priority === p}" class="${a.priority === p ? 'on' : ''}" data-action="af-prio" data-prio="${p}">${PRIORITY[p]}</button>`).join('')}</div><input type="hidden" name="priority" value="${a.priority}"></div>
       <div><label class="lbl" for="afLoc">Location <span class="opt">optional</span></label><input id="afLoc" class="field" name="location" maxlength="80" value="${esc(a.location)}"></div>
       <div><label class="lbl" for="afUrl">Link <span class="opt">optional</span></label><input id="afUrl" class="field" name="url" type="url" maxlength="400" value="${esc(a.url)}" placeholder="https://"></div>
@@ -272,17 +331,19 @@ FORMS['tr-app'] = f => {
   const title = d.title.trim(); f.title.classList.remove('bad'); f.url.classList.remove('bad');
   if (title.length < 2) { f.title.classList.add('bad'); err.textContent = 'Add a title (at least 2 characters).'; f.title.focus(); return; }
   if (d.url.trim() && !isUrl(d.url.trim())) { f.url.classList.add('bad'); err.textContent = 'The link must start with http:// or https://'; f.url.focus(); return; }
-  const data = { title, org: d.org.trim(), category: d.category, status: d.status, priority: clamp(+d.priority || 2, 1, 3), deadline: fromDateInput(d.deadline), location: d.location.trim(), url: d.url.trim(), notes: d.notes.trim() };
+  const attempt = d.attempt === '3' && appById(f.dataset.id)?.attempt > 3 && !f.dataset.attemptEdited ? appById(f.dataset.id).attempt : +d.attempt;
+  if (!Number.isInteger(+d.cycleYear) || !Number.isInteger(attempt) || attempt < 1 || attempt > 10) { err.textContent = 'Choose a valid year and attempt.'; return; }
+  const data = { cycleYear: +d.cycleYear, attempt, linkedId: ['scholarship','grant'].includes(d.category) ? d.linkedId || null : null, title, org: d.org.trim(), category: d.category, status: d.status, priority: clamp(+d.priority || 2, 1, 3), deadline: fromDateInput(d.deadline), location: d.location.trim(), url: d.url.trim(), notes: d.notes.trim() };
   const id = f.dataset.id;
   const before = id && appById(id)?.status;
   const a = trApi.save(data, id || null);
   const changedStatus = id && before !== data.status;
-  if (changedStatus) { a.status = before; trApi.setStatus(id, data.status, 'Saved'); }
+
   if (!id) {
     generatePipeline(a);
-    if (PIPELINE_SUBMITTED.includes(a.status)) pipelineChange(a, at => completePreSubmission(a, at), { forceUndo: true });
-    else { persist(); toast('Application added', 'check'); }
-  } else if (!changedStatus) toast('Saved', 'check');
+    if (PIPELINE_SUBMITTED.includes(a.status)) pipelineChange(a, at => completePreSubmission(a, at), { forceUndo: true, notice: UI.trSaveNotice });
+    else { persist(); toast('Application added' + UI.trSaveNotice, 'check'); }
+  } else if (!changedStatus) toast('Saved' + UI.trSaveNotice, 'check');
   closeModal();
   if (!id) nav('#/tracker/app/' + a.id); else render();
 };
@@ -314,13 +375,13 @@ FORMS['tr-import'] = f => {
 
 function exportCSV(list = S.apps) {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const head = ['Title', 'Organisation', 'Category', 'Status', 'Priority', 'Deadline', 'Location', 'Link', 'Pipeline %', 'Notes', 'Updated'];
-  const rows = list.map(a => [a.title, a.org, CATS[a.category]?.label, ST[a.status].label, PRIORITY[a.priority], a.deadline ? toDateInput(a.deadline) : '', a.location, a.url, progress(a).pct, a.notes, new Date(a.updatedAt).toISOString()].map(q).join(','));
+  const head = ['Title', 'Organisation', 'Category', 'Status', 'Priority', 'Deadline', 'Cycle year', 'Attempt', 'Location', 'Link', 'Pipeline %', 'Notes', 'Updated'];
+  const rows = list.map(a => [a.title, a.org, CATS[a.category]?.label, ST[a.status].label, PRIORITY[a.priority], a.deadline ? toDateInput(a.deadline) : '', trackerYear(a), a.attempt || 1, a.location, a.url, progress(a).pct, a.notes, new Date(a.updatedAt).toISOString()].map(q).join(','));
   download(`scholarsgram-applications-${toDateInput(now())}.csv`, '\ufeff' + [head.map(q).join(','), ...rows].join('\r\n'), 'text/csv;charset=utf-8');
   toast(list === S.apps ? 'CSV exported' : `Exported ${list.length} to CSV`, 'sheet');
 }
 function backupJSON() {
-  const data = { app: 'ScholarsGram', kind: 'applytracker-backup', version: 6, exportedAt: new Date().toISOString(), name: S.guestName, apps: S.apps };
+  const data = { app: 'ScholarsGram', kind: 'applytracker-backup', version: 7, exportedAt: new Date().toISOString(), name: S.guestName, apps: S.apps };
   download(`scholarsgram-backup-${toDateInput(now())}.json`, JSON.stringify(data, null, 2), 'application/json');
   toast('Backup downloaded. Documents are not included.', 'download');
 }
@@ -334,7 +395,7 @@ function restoreFromFile(file) {
       const d = JSON.parse(rd.result);
       const apps = Array.isArray(d) ? d : d.apps;
       if (!Array.isArray(apps) || apps.some(a => !a || typeof a.title !== 'string')) throw new Error('bad');
-      pendingRestore = apps.filter(a => ST[a.status] && CATS[a.category]).map(a => ({ ...a, id: a.id || uid(), priority: clamp(+a.priority || 2, 1, 3) }));
+      pendingRestore = apps.filter(a => ST[a.status] && CATS[a.category]).map(a => trackerAppDefaults({ ...a, id: a.id || uid(), priority: clamp(+a.priority || 2, 1, 3) }));
       modal(`<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="rsT"><div class="m-body" style="padding:24px 20px 8px">
         <h3 id="rsT" style="font-size:17px;margin-bottom:6px">Restore ${pendingRestore.length} application${pendingRestore.length === 1 ? '' : 's'}?</h3>
         <p class="sub" style="font-size:14px;margin:0">Merge keeps your current applications and adds new ones. Replace swaps everything for the backup.</p></div>
@@ -355,7 +416,7 @@ Object.assign(ACTIONS, {
   'tr-rowmenu': (a, e) => { e.stopPropagation(); UI.menu = UI.menu === 'a-' + a.dataset.id ? null : 'a-' + a.dataset.id; render(); },
   'tr-datamenu': (a, e) => { e.stopPropagation(); UI.menu = UI.menu === 'tr-data' ? null : 'tr-data'; render(); },
   'tr-view': a => { S.tr.view = a.dataset.v; if (a.dataset.v !== 'list') UI.sel = null; persist(); render(); },
-  'tr-clear': () => { Object.assign(S.tr, { q: '', status: 'all', cat: 'all' }); persist(); render(); },
+  'tr-clear': () => { Object.assign(S.tr, { q: '', status: 'all', cat: 'all', year: 'all' }); persist(); render(); },
   'tr-import': () => { UI.menu = null; importModal(); },
   'tr-csv': () => { UI.menu = null; if (!S.apps.length) return toast('Nothing to export yet'); exportCSV(); },
   'tr-backup': () => { UI.menu = null; backupJSON(); },
@@ -364,7 +425,7 @@ Object.assign(ACTIONS, {
     if (!pendingRestore) return;
     if (a.dataset.mode === 'replace') S.apps = pendingRestore;
     else { const ids = new Set(S.apps.map(x => x.id)); pendingRestore.forEach(x => { if (!ids.has(x.id)) S.apps.push(x); }); }
-    persist(); closeModal(); toast(`Restored ${pendingRestore.length} application${pendingRestore.length === 1 ? '' : 's'}`, 'upload'); pendingRestore = null; nav('#/tracker');
+    clearInvalidTrackerLinks(); persist(true); closeModal(); toast(`Restored ${pendingRestore.length} application${pendingRestore.length === 1 ? '' : 's'}`, 'upload'); pendingRestore = null; nav('#/tracker');
   },
   'tr-name': () => modal(`<form class="modal narrow" data-form="tr-name" role="dialog" aria-modal="true" aria-labelledby="nmT">
       <div class="m-head"><h3 id="nmT">Name shown in your tracker</h3>${xBtn}</div>
@@ -384,6 +445,10 @@ FORMS['tr-name'] = f => {
 };
 Object.assign(CHANGES, {
   'tr-status': el => { trApi.setStatus(el.dataset.id, el.value); render(); },
+  'af-category': el => { $('#afLinkedField').hidden = !['scholarship','grant'].includes(el.value); },
+  'af-year': el => { el.form.dataset.cycleEdited = '1'; },
+  'af-attempt': el => { el.form.dataset.attemptEdited = '1'; },
+  'af-deadline': el => { if (!el.form.dataset.id && !el.form.dataset.cycleEdited) $('#afYear').innerHTML = cycleYearOptions({deadline:fromDateInput(el.value)}); },
   'tr-filter': el => { S.tr[el.dataset.k] = el.value; persist(); render(); },
   'tr-sync': el => { const j = S.journey[el.dataset.id]; if (j) { j.sync = el.checked; persist(); toast(el.checked ? 'Stage will follow this tracker' : 'Stage sync off', 'refresh'); } },
   'restore-file': el => restoreFromFile(el.files[0])

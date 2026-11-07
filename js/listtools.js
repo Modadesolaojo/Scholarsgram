@@ -12,7 +12,7 @@ const LIBS = {
   pdfWorker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'
 };
 const IMPORT_MAX_ROWS = 500, IMPORT_MAX_BYTES = 10 * 1024 * 1024;
-const IMP_FIELDS = [['title', 'Title'], ['org', 'Organisation'], ['deadline', 'Deadline'], ['url', 'Link'], ['category', 'Category'], ['location', 'Location'], ['notes', 'Notes'], ['', 'Ignore']];
+const IMP_FIELDS = [['title', 'Title'], ['org', 'Organisation'], ['deadline', 'Deadline'], ['url', 'Link'], ['category', 'Category'], ['location', 'Location'], ['notes', 'Notes'], ['cycleYear', 'Cycle year'], ['attempt', 'Attempt'], ['', 'Ignore']];
 const loadedLibs = {};
 function loadScript(src, globalName) {
   if (window[globalName]) return Promise.resolve(window[globalName]);
@@ -102,6 +102,7 @@ function textToTable(text) {
   return linesToRows(text);
 }
 const HDR = {
+  cycleYear: /^(cycle\s*year|year|cycle)$/i, attempt: /^(attempt|attempts)$/i,
   title: /^(title|name|opportunit|programme|program|scholarship|position|role|job|course|award)/i,
   org: /(org|institution|university|company|funder|provider|school|employer|host|sponsor)/i,
   deadline: /(deadline|due|clos|date|apply by)/i, url: /(link|url|website|apply|web)/i,
@@ -169,7 +170,8 @@ function buildItems() {
     const title = g('title').slice(0, 120), org = g('org').slice(0, 120), rawDate = g('deadline'), dt = parseDateLoose(rawDate);
     const url = (g('url').match(URL_RX) || [''])[0], category = CAT_WORD(g('category')) || guessCategory(title + ' ' + org + ' ' + g('notes'));
     const k = keyOf(title, org), dup = existing.has(k) || seen.has(k); seen.add(k);
-    return { i: idx, on: !!title && !dup, title, org, category, deadline: dt ? dt.ts : null, rawDate, dateFlag: rawDate && (!dt || !dt.sure), url, location: g('location').slice(0, 80), notes: g('notes').slice(0, 2000), dup, match: title ? hubMatch(title) : null };
+    const cycleYear = g('cycleYear') ? +g('cycleYear') : undefined, attempt = g('attempt') ? +g('attempt') : undefined;
+    return { cycleYear: Number.isInteger(cycleYear) ? cycleYear : undefined, attempt: Number.isInteger(attempt) && attempt >= 1 && attempt <= 10 ? attempt : undefined, i: idx, on: !!title && !dup, title, org, category, deadline: dt ? dt.ts : null, rawDate, dateFlag: rawDate && (!dt || !dt.sure), url, location: g('location').slice(0, 80), notes: g('notes').slice(0, 2000), dup, match: title ? hubMatch(title) : null };
   }).filter(x => x.title || x.org);
 }
 
@@ -243,13 +245,13 @@ Object.assign(ACTIONS, {
   'imp-hub': a => { const x = UI.imp.items.find(r => r.i === +a.dataset.i); if (!x?.match) return; x.matchUsed = true; if (x.match.url && !x.url) x.url = x.match.url; if (x.match.deadline) { x.deadline = x.match.deadline; x.dateFlag = false; } drawImport(); },
   'imp-go': () => {
     const I_ = UI.imp, batch = 'imp-' + uid(), pick = I_.items.filter(x => x.on && x.title.trim().length >= 2);
-    const made = pick.map(x => { const a = trApi.save({ title: x.title.trim(), org: x.org.trim(), category: x.category, status: 'planning', priority: 2, deadline: x.deadline, location: x.location, url: isUrl(x.url) ? x.url : '', notes: x.notes,
+    const made = pick.map(x => { const a = trApi.save({ cycleYear: x.cycleYear, attempt: x.attempt, title: x.title.trim(), org: x.org.trim(), category: x.category, status: 'planning', priority: 2, deadline: x.deadline, location: x.location, url: isUrl(x.url) ? x.url : '', notes: x.notes,
       importBatch: batch, hubId: x.matchUsed ? x.match.hubId : null, cohortId: x.match?.cohortId || null }); generatePipeline(a); return a; });
     S.importBatches.unshift({ id: batch, at: now(), count: made.length, source: I_.source }); persist();
     I_.result = { made: made.length, batch, skippedDup: I_.items.filter(x => x.dup && !x.on).length, noDeadline: made.filter(a => !a.deadline).length, linked: made.filter(a => a.hubId).length };
     I_.step = 'done'; drawImport(); S.tr.sort = 'deadline'; render();
   },
-  'imp-undo': () => { const b = UI.imp.result?.batch; if (!b) return; const n = S.apps.filter(a => a.importBatch === b).length; S.apps = S.apps.filter(a => a.importBatch !== b);
+  'imp-undo': () => { const b = UI.imp.result?.batch; if (!b) return; const n = S.apps.filter(a => a.importBatch === b).length; S.apps = S.apps.filter(a => a.importBatch !== b); clearInvalidTrackerLinks();
     S.importBatches = S.importBatches.filter(x => x.id !== b); persist(); closeModal(); toast(`Removed ${n} imported application${n === 1 ? '' : 's'}`, 'undo'); render(); }
 });
 Object.assign(CHANGES, {
