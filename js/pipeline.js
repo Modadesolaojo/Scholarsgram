@@ -118,16 +118,14 @@ const TEMPLATE_TASK_KEYS = {
 };
 const PIPELINE_SUBMITTED = ['submitted', 'awaiting', 'interview', 'offer', 'rejected'];
 const PIPELINE_PROGRESS_DONE = [...PIPELINE_SUBMITTED, 'waitlisted'];
-const PIPELINE_NO_OVERDUE = ['interview', 'offer', 'rejected', 'waitlisted', 'withdrawn'];
 function inferPipelineKeys(a) {
   const template = TEMPLATES[a.category] || TEMPLATES.general;
   for (const t of a.pipeline || []) {
     if (t.generated !== false && !Object.hasOwn(t, 'key') && template.some(row => row[1] === t.title)) t.key = TEMPLATE_TASK_KEYS[t.title];
   }
 }
-const taskDeadlineApplies = (a, t) => !PIPELINE_NO_OVERDUE.includes(a.status) &&
-  !(t.phase === 'pre' && !PRE_SUBMIT.includes(a.status));
-const taskOverdue = (a, t) => taskDeadlineApplies(a, t) && !!t.due && daysUntil(t.due) < 0 &&
+const taskDeadlineApplies = a => applicationDeadlineApplies(a);
+const taskOverdue = (a, t) => taskDeadlineApplies(a) && !!t.due && daysUntil(t.due) < 0 &&
   !['complete', 'not_required'].includes(t.status);
 const taskProgressDone = (a, t) => t.status === 'complete' ||
   (t.phase === 'pre' && PIPELINE_PROGRESS_DONE.includes(a.status));
@@ -162,7 +160,7 @@ function scoreTask(a, t) {
   if (t.external && t.status === 'not_started') { s += 18; why.unshift(`Depends on ${t.depType ? 'a ' + t.depType.toLowerCase() : 'someone else'}, so starting early reduces risk`); }
   if (t.status === 'ready') { s += 14; why.unshift('Almost done. Finishing it clears a requirement'); }
   else if (t.status === 'in_progress') { s += 8; why.push('Already in progress'); }
-  if (t.due && taskDeadlineApplies(a, t)) {
+  if (t.due && taskDeadlineApplies(a)) {
     const d = daysUntil(t.due);
     if (d < 0) { s += 40; why.unshift('This task is overdue'); }
     else if (d <= 3) { s += 26; why.unshift(`Task due in ${d} day${d === 1 ? '' : 's'}`); }

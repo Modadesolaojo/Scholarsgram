@@ -22,3 +22,22 @@ Baseline: main e1887a4be74125ee396c53a9c6283799ec6c75c8. Fixed local guest fixtu
 | 390 | pipeline-menu | [Before](screenshots/before-390-pipeline-menu.jpg) | [After](screenshots/after-390-pipeline-menu.jpg) |
 
 [Undo toast 1320px](screenshots/after-1320-undo-toast.jpg) · [Undo toast 390px](screenshots/after-390-undo-toast.jpg)
+
+## Owner overdue correction
+
+Baseline is the previous PR #7 head 8da0f0c11209f9be5754b08a68e172ccfe0df096. The deterministic guest fixture contains an existing Submitted record with a past deadline and an Awaiting decision record with an upcoming deadline, both with unfinished pre/post requirements. Only the requested data-dependent warnings, counts, reminder membership and export urgency change; existing screen structure/style and raw records remain. Unchanged Planning/Preparing/form/menu captures above are retained.
+
+| Width | Changed display | Before | After |
+| --- | --- | --- | --- |
+| 1320 | list-dashboard | [Before](overdue-screenshots/before-1320-list-dashboard.jpg) | [After](overdue-screenshots/after-1320-list-dashboard.jpg) |
+| 1320 | board | [Before](overdue-screenshots/before-1320-board.jpg) | [After](overdue-screenshots/after-1320-board.jpg) |
+| 1320 | pipeline | [Before](overdue-screenshots/before-1320-pipeline.jpg) | [After](overdue-screenshots/after-1320-pipeline.jpg) |
+| 1320 | analytics | [Before](overdue-screenshots/before-1320-analytics.jpg) | [After](overdue-screenshots/after-1320-analytics.jpg) |
+| 1320 | application | [Before](overdue-screenshots/before-1320-application.jpg) | [After](overdue-screenshots/after-1320-application.jpg) |
+| 1320 | image-export | [Before](overdue-screenshots/before-1320-image-export.jpg) | [After](overdue-screenshots/after-1320-image-export.jpg) |
+| 390 | list-dashboard | [Before](overdue-screenshots/before-390-list-dashboard.jpg) | [After](overdue-screenshots/after-390-list-dashboard.jpg) |
+| 390 | board | [Before](overdue-screenshots/before-390-board.jpg) | [After](overdue-screenshots/after-390-board.jpg) |
+| 390 | pipeline | [Before](overdue-screenshots/before-390-pipeline.jpg) | [After](overdue-screenshots/after-390-pipeline.jpg) |
+| 390 | analytics | [Before](overdue-screenshots/before-390-analytics.jpg) | [After](overdue-screenshots/after-390-analytics.jpg) |
+| 390 | application | [Before](overdue-screenshots/before-390-application.jpg) | [After](overdue-screenshots/after-390-application.jpg) |
+| 390 | image-export | [Before](overdue-screenshots/before-390-image-export.jpg) | [After](overdue-screenshots/after-390-image-export.jpg) |

@@ -17,8 +17,8 @@ function trackerMetrics(apps = S.apps) {
   return {
     total: apps.length, offers, rejections, decisions, pending,
     offerRate: pct(offers, decisions), resolution: pct(decisions, decisions + pending),
-    overdue: apps.filter(a => PRE_SUBMIT.includes(a.status) && a.deadline && a.deadline < now()),
-    due7: apps.filter(a => !PIPELINE_NO_OVERDUE.includes(a.status) && a.deadline && daysUntil(a.deadline) >= 0 && daysUntil(a.deadline) <= 7)
+    overdue: apps.filter(applicationOverdue),
+    due7: apps.filter(applicationDueSoon)
   };
 }
 function sankeySVG(apps) {

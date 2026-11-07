@@ -303,8 +303,8 @@ function listPNG(apps, page, pages) {
     x.fillStyle = mut; x.font = F(500, 15); x.fillText(fitText(x, a.org || '—', 560), cols[0], y + 55);
     const pill = (txt, cls, cx) => { const col = cssC(cls); x.font = F(700, 14); const w = x.measureText(txt).width + 22; x.fillStyle = col; x.globalAlpha = .14; roundRect(x, cx, y + 22, w, 28, 14); x.fill(); x.globalAlpha = 1; x.fillStyle = col; x.fillText(txt, cx + 11, y + 41); };
     pill(CATS[a.category]?.label || 'General', CATS[a.category]?.c || 'c-slate', cols[1]); pill(ST[a.status].label, ST[a.status].c, cols[2]);
-    x.font = F(600, 16); const dc = dueClass(a.deadline); x.fillStyle = dc === 'over' ? cssC('c-rose') : dc === 'soon' ? cssC('c-sun') : ink;
-    x.fillText(a.deadline ? fmtDate(a.deadline) : '—', cols[3], y + 32); x.fillStyle = faint; x.font = F(500, 13); x.fillText(a.deadline ? dueText(a.deadline) : '', cols[3], y + 54);
+    x.font = F(600, 16); const dc = applicationDueClass(a); x.fillStyle = dc === 'over' ? cssC('c-rose') : dc === 'soon' ? cssC('c-sun') : ink;
+    x.fillText(a.deadline ? fmtDate(a.deadline) : '—', cols[3], y + 32); x.fillStyle = faint; x.font = F(500, 13); x.fillText(a.deadline ? applicationDueText(a) : '', cols[3], y + 54);
   });
   drawLogoMark(x, pad, H - 76, 30);
   x.fillStyle = ink; x.font = F(700, 18); x.fillText('ScholarsGram', pad + 42, H - 54);

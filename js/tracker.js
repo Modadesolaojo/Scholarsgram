@@ -18,6 +18,12 @@ const STATUSES = [
 ];
 const ST = Object.fromEntries(STATUSES.map(([k, l, c]) => [k, { label: l, c }]));
 const PRE_SUBMIT = ['planning', 'preparing'];
+// One eligibility gate for Tracker deadlines, warnings, counts and exports.
+const applicationDeadlineApplies = a => PRE_SUBMIT.includes(a.status);
+const applicationOverdue = a => applicationDeadlineApplies(a) && !!a.deadline && a.deadline < now();
+const applicationDueSoon = a => applicationDeadlineApplies(a) && !!a.deadline && daysUntil(a.deadline) >= 0 && daysUntil(a.deadline) <= 7;
+const applicationDueClass = a => applicationDeadlineApplies(a) ? dueClass(a.deadline) : '';
+const applicationDueText = a => applicationDeadlineApplies(a) ? dueText(a.deadline) : a.deadline ? fmtDate(a.deadline) : 'No deadline';
 const DECIDED = ['offer', 'waitlisted', 'rejected', 'withdrawn'];
 const PRIORITY = { 3: 'High', 2: 'Medium', 1: 'Low' };
 const isActive = a => !DECIDED.includes(a.status);
@@ -27,8 +33,11 @@ const catTag = k => `<span class="tag ${CATS[k]?.c || 'c-slate'}">${CATS[k]?.lab
 const stPill = k => `<span class="st ${ST[k].c}">${ST[k].label}</span>`;
 const stSelect = (a, attr = '') => `<select class="st ${ST[a.status].c}" data-change="tr-status" data-id="${a.id}" aria-label="Status for ${esc(a.title)}" ${attr}>${STATUSES.map(([k, l]) => `<option value="${k}" ${a.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
 const prioHTML = p => `<span class="prio p${p}" title="${PRIORITY[p]} priority" aria-label="${PRIORITY[p]} priority"><i></i><i></i><i></i></span>`;
-const dueHTML = (ts, status) => PIPELINE_NO_OVERDUE.includes(status) && ts && daysUntil(ts) < 0
-  ? `<span class="due">${fmtDate(ts)}</span>` : `<span class="due ${dueClass(ts)}">${dueText(ts)}</span>`;
+function dueHTML(ts, status) {
+  // Calls without an application status belong to standalone Hub opportunities.
+  const a = { deadline: ts, status }, generic = arguments.length < 2;
+  return '<span class="due ' + (generic ? dueClass(ts) : applicationDueClass(a)) + '">' + (generic ? dueText(ts) : applicationDueText(a)) + '</span>';
+}
 
 /* ---------- sample data (welcome screen opt-in) ---------- */
 function seedApps() {
@@ -92,7 +101,7 @@ function filteredApps() {
   L.sort(sort === 'priority' ? (a, b) => b.priority - a.priority || dl(a) - dl(b)
     : sort === 'updated' ? (a, b) => b.updatedAt - a.updatedAt
     : sort === 'title' ? (a, b) => a.title.localeCompare(b.title)
-    : (a, b) => (isActive(b) - isActive(a)) || (dl(a) < now() && isActive(a) ? -1 : 0) - (dl(b) < now() && isActive(b) ? -1 : 0) || dl(a) - dl(b));
+    : (a, b) => (isActive(b) - isActive(a)) || (applicationOverdue(a) ? -1 : 0) - (applicationOverdue(b) ? -1 : 0) || dl(a) - dl(b));
   return L;
 }
 
@@ -113,7 +122,7 @@ function trackerLeft(r) {
 }
 const trackerTabs = r => `<div class="mtabs">${mtab('#/tracker', 'Applications', r.v === 'apps' || r.v === 'app')}${mtab('#/tracker/pipeline', 'Pipeline', r.v === 'pipeline')}${mtab('#/tracker/analytics', 'Analytics', r.v === 'analytics')}${mtab('#/tracker/documents', 'Documents', r.v === 'documents')}</div>`;
 function trackerRight() {
-  const up = S.apps.filter(a => isActive(a) && a.deadline).sort((a, b) => a.deadline - b.deadline).slice(0, 5);
+  const up = S.apps.filter(a => applicationDeadlineApplies(a) && a.deadline).sort((a, b) => a.deadline - b.deadline).slice(0, 5);
   const na = globalNextActions(3);
   const byCat = Object.keys(CATS).map(k => [k, S.apps.filter(a => a.category === k).length]).filter(x => x[1]);
   const max = Math.max(1, ...byCat.map(x => x[1]));
@@ -135,7 +144,7 @@ function renderTracker(r) {
 }
 function renderApps(r) {
   const all = S.apps, L = filteredApps(), t = S.tr;
-  const due7 = all.filter(a => isActive(a) && a.deadline && daysUntil(a.deadline) >= 0 && daysUntil(a.deadline) <= 7).length;
+  const due7 = all.filter(applicationDueSoon).length;
   const name = displayName();
   const tile = (c, icon, k, v, d) => `<div class="tile ${c}"><div class="k">${I[icon]}${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
   $('#main').innerHTML = trackerTabs(r) + greetHTML() + `
