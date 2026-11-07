@@ -1,4 +1,4 @@
-/* Stage 1: Auth and the signed-in user's profile only. No Tracker uploads. */
+/* Stage 1: Auth and the signed-in user's profile only. Tracker copies are managed separately by tracker-sync.js. */
 const AUTH_SERVICE = {
   client: null, user: null, profile: null, ready: false, recovery: false,
   pendingSignup: null, revision: 0, expectedUser: null, eventSerial: 0
@@ -51,12 +51,13 @@ async function authRefresh(session) {
   const revision = AUTH_SERVICE.revision;
   if (!session) {
     AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; S.account = null;
+    if (typeof trackerCloud !== 'undefined') trackerCloud.sessionChanged();
     return false;
   }
   const { data, error } = await AUTH_SERVICE.client.auth.getUser();
   if (revision !== AUTH_SERVICE.revision) return authVerified();
   if (error || !data?.user || data.user.id !== session.user?.id) {
-    AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; S.account = null; return false;
+    AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; S.account = null; if (typeof trackerCloud !== 'undefined') trackerCloud.sessionChanged(); return false;
   }
   let profile = null;
   try { profile = await authLoadProfile(data.user); } catch { /* Auth stays valid; profile actions fail closed. */ }
@@ -64,6 +65,7 @@ async function authRefresh(session) {
   AUTH_SERVICE.user = data.user; AUTH_SERVICE.profile = profile;
   AUTH_SERVICE.pendingSignup = null;
   authMirrorProfile();
+  if (typeof trackerCloud !== 'undefined') trackerCloud.sessionChanged();
   return true;
 }
 function authShowError(message) {
@@ -95,6 +97,7 @@ async function authSignOut() {
   ++AUTH_SERVICE.revision;
   AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; AUTH_SERVICE.pendingSignup = null;
   AUTH_SERVICE.recovery = false; authRecoveryUI(); S.account = null;
+  if (typeof trackerCloud !== 'undefined') trackerCloud.sessionChanged();
 }
 async function authBoot() {
   if (CONFIG.demo) { AUTH_SERVICE.ready = true; return; }
@@ -114,6 +117,7 @@ async function authBoot() {
         AUTH_SERVICE.recovery = true; authRecoveryUI(session.user);
         history.replaceState(null, '', location.pathname + location.search + AUTH_RECOVERY_ROUTE);
       }
+      if (typeof trackerCloud !== 'undefined') trackerCloud.invalidate(session?.user?.id || null);
       const serial = ++AUTH_SERVICE.eventSerial;
       // SDK calls must run outside the synchronous Auth notification callback.
       setTimeout(async () => {
@@ -122,10 +126,12 @@ async function authBoot() {
           const shouldRouteOut = authVerified();
           ++AUTH_SERVICE.revision; AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null;
           AUTH_SERVICE.pendingSignup = null; AUTH_SERVICE.recovery = false; authRecoveryUI(); S.account = null;
+          if (typeof trackerCloud !== 'undefined') trackerCloud.sessionChanged();
           if (AUTH_SERVICE.ready && shouldRouteOut) returnToPublicLanding();
           return;
         }
         try { await authRefresh(session); } catch { AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; S.account = null; }
+        if (typeof trackerCloud !== 'undefined') trackerCloud.sessionChanged();
         if (!AUTH_SERVICE.ready) return;
         render();
         if (AUTH_SERVICE.recovery && authVerified()) openAccount('reset');
@@ -149,7 +155,7 @@ async function authBoot() {
     authResumeRecovery();
   } catch {
     AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; S.account = null;
-  } finally { AUTH_SERVICE.ready = true; }
+  } finally { AUTH_SERVICE.ready = true; if (typeof trackerCloud !== 'undefined') trackerCloud.sessionChanged(); }
 }
 if (!CONFIG.demo) {
   FORMS['auth-login'] = f => authSubmit(f, async () => {

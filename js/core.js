@@ -255,9 +255,9 @@ function productionState(s) {
 }
 function stateToPersist() {
   if (CONFIG.demo) return S;
-  return { ...S, ...preservedRemote, hubSubs: [...preservedSubs, ...S.hubSubs] };
+  return { ...S, ...preservedRemote, ...(typeof trackerCloud !== 'undefined' ? trackerCloud.storage() : {}), hubSubs: [...preservedSubs, ...S.hubSubs] };
 }
-const persist = (immediate = false) => { clearTimeout(saveT); const save = () => { try { localStorage.setItem(STORE, JSON.stringify(stateToPersist())); } catch (e) { console.warn('Save failed', e); } }; if (immediate === true) save(); else saveT = setTimeout(save, 120); };
+const persist = (immediate = false) => { if (typeof trackerCloud !== 'undefined') trackerCloud.capture(); clearTimeout(saveT); const save = () => { try { localStorage.setItem(STORE, JSON.stringify(stateToPersist())); } catch { console.warn('Save failed'); } }; if (immediate === true) save(); else saveT = setTimeout(save, 120); };
 function freshState() {
   return v6Defaults({
     v: 6, trackerVersion: 1, started: false, guestName: '', theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
@@ -291,6 +291,7 @@ function loadState() {
   v6Defaults(S);
   if (!CONFIG.demo) { productionState(S); if (typeof AUTH_SERVICE !== 'undefined' && authVerified()) authMirrorProfile(); }
   for (const a of S.apps || []) inferPipelineKeys(a);
+  if (typeof trackerCloud !== 'undefined') trackerCloud.onLoad();
 }
 
 /* ---------- UI state, router ---------- */

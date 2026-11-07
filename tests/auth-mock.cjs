@@ -13,7 +13,7 @@ async function mockAuth(context, settings = {}) {
 }
 function authSdkMock() {
   const options = window.__authOptions || {};
-  const user = { id: 'own-auth-user', email: 'tester@example.test', email_confirmed_at: '2026-01-01T00:00:00Z' };
+  let user = { id: options.userId || 'own-auth-user', email: 'tester@example.test', email_confirmed_at: options.unverified ? null : '2026-01-01T00:00:00Z' };
   let session = JSON.parse(localStorage.getItem('test-sdk-session') || 'null');
   if (options.session) session = { user };
   let profile = { display_name: 'Test Owner', role: 'member', adult_confirmed_at: null,
@@ -27,6 +27,7 @@ function authSdkMock() {
     listeners.forEach(fn => fn(event, session));
   };
   window.__authEmit = event => emit(event, event === 'SIGNED_OUT' ? null : { user });
+  window.__authSwitch = id => { options.userId=id;user={...user,id};emit('SIGNED_IN',{user}); };
   window.supabase = { createClient(url, key, config) {
     call('createClient', {url, key, config});
     return {
@@ -52,7 +53,12 @@ function authSdkMock() {
       },
       from(table) {
         call('from',table);
-        if(table !== 'profiles')throw new Error('Stage 1 may only access profiles');
+        if(table !== 'profiles') {
+          if(!['applications','application_tasks'].includes(table))throw new Error('Unexpected table');
+          const write=()=>{call('tracker-write',table);throw new Error('Unexpected automatic Tracker write');};
+          const read={upsert:write,update:write,delete:write,select(columns){call('tracker-select',columns);return read;},order(){return read;},range(){return read;},abortSignal(){return read;},then(resolve){return Promise.resolve({data:[],error:null}).then(resolve);}};
+          return read;
+        }
         const query = {
           select(columns) { call('profile-select',columns);return query; },
           update(values) { call('profile-update',values);profile={...profile,...values};return query; },
@@ -71,4 +77,4 @@ function authSdkMock() {
     };
   }};
 }
-module.exports = { mockAuth };
+module.exports = { mockAuth, authSdkMock };

@@ -77,7 +77,7 @@ function drawAccount() {
     const eligible = $('[data-change="acct-eligible"]');
     if (eligible && (!authVerified() || a?.eligible)) eligible.disabled = true;
     if (!authVerified()) $$('[data-form="acct-name"] button[type="submit"]').forEach(b => { b.disabled = true; });
-    const merge = $('[data-action="acct-merge"]'); if (merge) merge.disabled = true;
+    const merge = $('[data-action="acct-merge"]'); if (merge) merge.disabled = !trackerCloud.allowed() || !trackerCloud.candidates().length;
     if (M === 'reset' && (!AUTH_SERVICE.recovery || !authVerified())) {
       $$('#modalRoot button[type="submit"]').forEach(b => { b.disabled = true; });
     }
@@ -85,7 +85,7 @@ function drawAccount() {
   setTimeout(() => $('#acEmail, #pw-p1')?.focus(), 30);
 }
 function accountPanel(a) {
-  const synced = CONFIG.demo ? S.apps.filter(x => x.synced).length : 0, unsynced = S.apps.length - synced;
+  const synced = CONFIG.demo ? S.apps.filter(x => x.synced).length : trackerCloud.accountCount(), unsynced = CONFIG.demo ? S.apps.length - synced : trackerCloud.candidates().length;
   return `<div class="m-body">
         <div class="acct-head"><button type="button" class="me-av sm" data-action="photo-pick" aria-label="${S.myPhoto ? 'Change' : 'Add'} profile photo">${avatar(a.name || a.email, 'md')}<span class="me-av-cam">${I.upload}</span></button><div class="grow"><b>${esc(a.name || 'No display name')}</b><div class="sub">${esc(a.email)}</div>
       ${a.verified ? `<span class="vbadge ok">${I.checkCircle}Verified</span>` : `<span class="vbadge no">${I.alert}Email not verified</span>`}${a.role === 'admin' ? ' <span class="tag c-slate" style="margin-left:4px">Admin</span>' : ''}</div></div>
@@ -137,7 +137,7 @@ FORMS['auth-reset'] = f => {
 };
 FORMS['acct-name'] = f => { S.account.name = f.name.value.trim().slice(0, 40); S.guestName = S.account.name; persist(); toast('Display name saved', 'check'); render(); drawAccount(); };
 function mergeModal() {
-  const L = S.apps.filter(a => !a.synced);
+  const L = CONFIG.demo ? S.apps.filter(a => !a.synced) : trackerCloud.candidates();
   modal(`<form class="modal" data-form="acct-merge" role="dialog" aria-modal="true" aria-labelledby="mgT"><div class="m-head"><h3 id="mgT">Review and merge records</h3>${xBtn}</div>
     <div class="m-body"><p class="sub" style="margin:0 0 8px;font-size:14px">Choose which applications on this device to copy into your account. Nothing is uploaded until you merge.</p>
       <div class="pick-list">${L.map(a => `<label class="pick"><input type="checkbox" name="ids" value="${a.id}" checked style="accent-color:var(--brand);width:18px;height:18px"><span class="grow"><span class="t" style="display:block">${esc(a.title)}</span><span class="o" style="display:block">${CATS[a.category].label} · ${ST[a.status].label}</span></span></label>`).join('')}</div>
