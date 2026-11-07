@@ -25,7 +25,10 @@ async function login(page) {
 test.beforeEach(async ({context})=>mockAuth(context));
 test('sign up requires consent, uses public metadata and shows real verification prompt without local auth',async({page})=>{
   await page.goto(HOST);await page.locator('.ld-cta [data-action="land-signin"]').click();
+  // Drain the first modal's delayed autofocus before switching to another form.
+  await expect(page.locator('#acEmail')).toBeFocused();
   await page.locator('[data-action="acct-mode"][data-m="signup"]').click();
+  await expect(page.locator('#acEmail')).toBeFocused();
   await page.fill('#acEmail','tester@example.test');await page.fill('#pw-password','Correct123');await page.fill('#acName','New Owner');
   await page.locator('[data-form="auth-signup"] button[type="submit"]').click();
   await expect(page.locator('#acErr')).toContainText('Please confirm');
