@@ -122,14 +122,14 @@ const trApi = {
       Object.assign(a, data, { status, updatedAt: now() }); trackerAppDefaults(a); clearInvalidTrackerLinks();
       UI.trSaveNotice = savedLinkNotice(a, previousLink, now());
       if (data.status && data.status !== status) trApi.setStatus(id, data.status, 'Saved' + UI.trSaveNotice);
-      else persist(true);
+      else persist();
       return a;
     }
     const a = { id: uid(), createdAt: now(), updatedAt: now(), pipeline: null, location: '', url: '', notes: '', ...data };
     trackerAppDefaults(a, true); S.apps.unshift(a); clearInvalidTrackerLinks();
-    UI.trSaveNotice = savedLinkNotice(a, null, now()); persist(true); return a;
+    UI.trSaveNotice = savedLinkNotice(a, null, now()); persist(); return a;
   },
-  remove(id) { S.apps = S.apps.filter(a => a.id !== id); clearInvalidTrackerLinks(); persist(true); docsDetachApp(id); },
+  remove(id) { S.apps = S.apps.filter(a => a.id !== id); clearInvalidTrackerLinks(); persist(); docsDetachApp(id); },
   setStatus(id, status, message = 'Status: ' + ST[status].label) {
     const a = appById(id); if (!a || a.status === status) return;
     setPipelineApplicationStatus(a, status, message);
