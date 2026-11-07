@@ -212,6 +212,7 @@ function renderApps(r) {
       ${tile('c-mint', 'award', 'Offers', all.filter(a => a.status === 'offer').length, 'so far')}
     </div>` : ''}
     <div class="filters">
+      ${UI.sel && t.view === 'list' ? `<button type="button" class="btn btn-ghost btn-sm" data-action="sel-snapshot" ${selApps().length?'':'disabled aria-describedby="snapshotHint"'}>Create snapshot</button>${selApps().length?'':'<span class="sub" id="snapshotHint">Select applications to create a snapshot.</span>'}` : ''}
       <label class="search-in">${I.search}<input type="search" data-input="tr-q" value="${esc(t.q)}" placeholder="Search title, organisation, notes" aria-label="Search applications"></label>
       <select class="sel" data-change="tr-filter" data-k="status" aria-label="Filter by status"><option value="all">All statuses</option><option value="active" ${t.status === 'active' ? 'selected' : ''}>Active only</option>${STATUSES.map(([k, l]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <select class="sel" data-change="tr-filter" data-k="cat" aria-label="Filter by category"><option value="all">All categories</option>${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${t.cat === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
