@@ -86,16 +86,16 @@ function landingStoriesHTML() {
 document.addEventListener('touchstart', e => { const s = e.target.closest?.('[data-strip]'); $$('[data-strip].paused').forEach(x => x !== s && x.classList.remove('paused')); if (s) s.classList.add('paused'); }, { passive: true });
 
 /* ---------- prompts after a win ---------- */
-function storyPrompt(about, cat) {
+function storyPrompt(about, cat, stillRelevant = () => true) {
   if (!CONFIG.features.stories || S.storyPrompted?.[about]) return;
   (S.storyPrompted = S.storyPrompted || {})[about] = now(); persist();
-  setTimeout(() => !modalOpen() && modal(`<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="spT"><div class="m-body" style="text-align:center;padding:28px 22px 10px">
+  setTimeout(() => stillRelevant() && !modalOpen() && modal(`<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="spT"><div class="m-body" style="text-align:center;padding:28px 22px 10px">
       ${mascotSVG({ size: 96, mood: 'happy' })}<h3 id="spT" style="font-size:20px;margin:8px 0 6px">Congratulations!</h3>
       <p class="sub" style="font-size:14px;margin:0">You got <b>${esc(about)}</b>. Would you share how ScholarsGram helped? Your story could be what gets someone else through.</p></div>
     <div class="m-foot" style="border:0;justify-content:center"><button type="button" class="btn btn-ghost" data-action="close">Maybe later</button><a class="btn btn-primary" href="#/hub/submit?type=story&about=${encodeURIComponent(about)}&cat=${cat || ''}">${I.award}Share your story</a></div></div>`), 3900);
 }
 const _setStatus = trApi.setStatus;
-trApi.setStatus = (id, status) => { const a = appById(id), was = a?.status; _setStatus(id, status); if (a && status === 'offer' && was !== 'offer') storyPrompt(a.title, a.category); };
+trApi.setStatus = (id, status, message) => { const a = appById(id), was = a?.status; _setStatus(id, status, message); if (a && status === 'offer' && was !== 'offer') storyPrompt(a.title, a.category, () => appById(id)?.status === 'offer'); };
 
 /* ---------- actions ---------- */
 Object.assign(ACTIONS, {

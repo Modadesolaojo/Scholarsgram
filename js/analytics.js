@@ -17,8 +17,8 @@ function trackerMetrics(apps = S.apps) {
   return {
     total: apps.length, offers, rejections, decisions, pending,
     offerRate: pct(offers, decisions), resolution: pct(decisions, decisions + pending),
-    overdue: apps.filter(a => PRE_SUBMIT.includes(a.status) && a.deadline && a.deadline < now()),
-    due7: apps.filter(a => isActive(a) && a.deadline && daysUntil(a.deadline) >= 0 && daysUntil(a.deadline) <= 7)
+    overdue: apps.filter(applicationOverdue),
+    due7: apps.filter(applicationDueSoon)
   };
 }
 function sankeySVG(apps) {
@@ -69,6 +69,6 @@ function analyticsView() {
         ${hbars(Object.entries(CATS).map(([k, v]) => [v.label, apps.filter(a => a.category === k).length, v.c]).filter(r => r[1]), 100)}</section>
     </div>
     <section class="card chart-card" style="margin-top:16px"><h3>Deadline risk</h3><p class="sub">${m.overdue.length} overdue before submission · ${m.due7.length} due in the next 7 days</p>
-      ${risk.length ? risk.map(([a]) => `<button type="button" class="mini-row" data-nav="#/tracker/app/${a.id}">${catTag(a.category)}<span class="grow"><span class="t" style="display:block">${esc(a.title)}</span><span class="s" style="display:block">${ST[a.status].label}</span></span>${dueHTML(a.deadline)}</button>`).join('')
+      ${risk.length ? risk.map(([a]) => `<button type="button" class="mini-row" data-nav="#/tracker/app/${a.id}">${catTag(a.category)}<span class="grow"><span class="t" style="display:block">${esc(a.title)}</span><span class="s" style="display:block">${ST[a.status].label}</span></span>${dueHTML(a.deadline, a.status)}</button>`).join('')
         : '<p class="sub" style="margin:0">Nothing at risk right now.</p>'}</section>`;
 }

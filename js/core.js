@@ -257,7 +257,7 @@ function stateToPersist() {
   if (CONFIG.demo) return S;
   return { ...S, ...preservedRemote, hubSubs: [...preservedSubs, ...S.hubSubs] };
 }
-const persist = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(stateToPersist())); } catch (e) { console.warn('Save failed', e); } }, 120); };
+const persist = (immediate = false) => { clearTimeout(saveT); const save = () => { try { localStorage.setItem(STORE, JSON.stringify(stateToPersist())); } catch (e) { console.warn('Save failed', e); } }; if (immediate === true) save(); else saveT = setTimeout(save, 120); };
 function freshState() {
   return v6Defaults({
     v: 6, started: false, guestName: '', theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
@@ -289,6 +289,7 @@ function loadState() {
   if (!S || S.v !== 6) S = freshState();
   v6Defaults(S);
   if (!CONFIG.demo) { productionState(S); if (typeof AUTH_SERVICE !== 'undefined' && authVerified()) authMirrorProfile(); }
+  for (const a of S.apps || []) inferPipelineKeys(a);
 }
 
 /* ---------- UI state, router ---------- */
@@ -320,10 +321,16 @@ const route = () => {
 const nav = h => { if (location.hash === h) render(); else location.hash = h; };
 
 /* ---------- toast, modal, confirm ---------- */
-const toast = (msg, icon) => {
+const toast = (msg, icon, undo) => {
   const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status');
   t.innerHTML = (icon && I[icon] ? I[icon] : '') + `<span>${esc(msg)}</span>`;
-  $('#toasts').appendChild(t); setTimeout(() => t.remove(), 2800);
+  if (undo) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm'; b.textContent = 'Undo';
+    b.style.pointerEvents = 'auto';
+    b.addEventListener('click', e => { e.stopPropagation(); t.remove(); undo(); }, { once: true });
+    t.appendChild(b);
+  }
+  $('#toasts').appendChild(t); setTimeout(() => t.remove(), undo ? 10000 : 2800);
 };
 const modal = (html, cls = '') => { $('#modalRoot').innerHTML = `<div class="scrim ${cls}" data-scrim>${html}</div>`; };
 const closeModal = () => { $('#modalRoot').innerHTML = ''; };
