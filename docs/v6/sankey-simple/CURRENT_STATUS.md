@@ -41,8 +41,11 @@ This owner correction is inside the still-open PR #10, not a new PR. Main remain
 9. Check 3/8/15 fixture captures at both widths, empty selection and no matches. Documents pairs are unchanged.
 10. Export/import an old JSON backup and use a PR A status shortcut/Undo: PR B history/metadata continue as before; no snapshot operation changes them.
 
+## Small behaviour fix
+Large grouped selections reserve enough node height for two-line programme labels while keeping band counts proportional and unchanged.
+
 ## Tests and boundaries
-19 new Playwright cases cover current-only invariance to history, continued PR B recording, combined filters, last-chip protection, empty/reset/refresh, 3/8/15 rendering at both widths, no selected records, exact 1/12/13 boundaries, stable deadline/missing ordering, long title escaping/aria/two-line labels, frozen whitelist privacy, edit/delete/filter independence, actual PNG encoding plus canvas-drawn captions/group note, legacy posts and unchanged production service gate. PNG tests suppress only the OS download anchor, not SVG/image/canvas generation.
+20 new Playwright cases cover current-only invariance to history, continued PR B recording, combined filters, last-chip protection, empty/reset/refresh, 3/8/15 rendering at both widths, no selected records, exact 1/12/13 boundaries, stable deadline/missing ordering, 500-row flow conservation/readable minimum label slots, long title escaping/aria/two-line labels, frozen whitelist privacy, edit/delete/filter independence, actual PNG encoding plus canvas-drawn captions/group note, legacy posts and unchanged production service gate. PNG tests suppress only the OS download anchor, not SVG/image/canvas generation.
 
 Full suite, CI and preview results are in the PR. Fixtures and docs are excluded from the deployed output. No app code in core/pipeline/account/documents/listtools is changed; no SQL, database, auth, network dependency or secret changes. Existing guest data and document bytes remain preserved by the unchanged model and tests.
 
