@@ -49,7 +49,7 @@ document.addEventListener('click', e => {
     const act = a.dataset.action;
     if (!/menu$/.test(act) && UI.menu && !a.closest('.dd')) { UI.menu = null; $$('.main .dd, .left .dd').forEach(d => d.remove()); }
     else if (a.closest('.dd') && !/menu$/.test(act)) UI.menu = null;
-    if (a.tagName === 'A' && act !== 'close-nav') e.preventDefault();
+    if (a.tagName === 'A' && act !== 'close-nav' && a.target !== '_blank') e.preventDefault();
     ACTIONS[act](a, e);
     return;
   }
