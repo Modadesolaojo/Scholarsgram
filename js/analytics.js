@@ -31,9 +31,10 @@ function sankeySVG(apps, { names = false } = {}) {
   const W = names ? 780 : 640, LL = names ? 256 : 118, LR = 128, NW = 10, pad = 20;
   const baseH = Math.max(220,Math.max(left.length,stages.length)*(names?64:54)), total=apps.length;
   const scale=Math.min((baseH-pad*(left.length-1))/total,(baseH-pad*(stages.length-1))/total);
-  const nodeHeight=v=>Math.max(names?40:0,v*scale);
-  const Hh=Math.max(baseH,left.reduce((h,n)=>h+nodeHeight(n.apps.length),0)+pad*(left.length-1),stages.reduce((h,[,v])=>h+nodeHeight(v),0)+pad*(stages.length-1));
-  const place=arr=>{const used=arr.reduce((h,n)=>h+nodeHeight(n.v),0)+pad*(arr.length-1);let y=(Hh-used)/2;return arr.map(n=>{const h=nodeHeight(n.v),o={...n,y,h,cur:y+(h-n.v*scale)/2};y+=h+pad;return o;});};
+  const reserve=names&&(left.some(n=>n.apps.length*scale<40)||stages.some(([,v])=>v*scale<40));
+  const nodeHeight=v=>reserve?Math.max(40,v*scale):v*scale;
+  const Hh=reserve?Math.max(baseH,left.reduce((h,n)=>h+nodeHeight(n.apps.length),0)+pad*(left.length-1),stages.reduce((h,[,v])=>h+nodeHeight(v),0)+pad*(stages.length-1)):baseH;
+  const place=arr=>{const used=(reserve?arr.reduce((h,n)=>h+nodeHeight(n.v),0):total*scale)+pad*(arr.length-1);let y=(Hh-used)/2;return arr.map(n=>{const h=nodeHeight(n.v),o={...n,y,h,cur:reserve?y+(h-n.v*scale)/2:y};y+=h+pad;return o;});};
   const L=place(left.map(n=>({...n,v:n.apps.length}))),R=place(stages.map(([g,v])=>({g,v})));
   const x0=LL,x1=W-LR-NW,mx=(x0+NW+x1)/2;
   let links='';
