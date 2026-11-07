@@ -27,7 +27,7 @@ for(const width of [1320,390])test.describe(width+'px metadata controls',()=>{
   await expect(page.locator('.app-hero')).not.toContainText('1st attempt');await expect(page.locator('.app-hero')).not.toContainText('2nd attempt');expect(await page.evaluate(()=>S.apps[0].attempt)).toBe(1);
   await page.evaluate(()=>nav('#/tracker'));await expect(page.locator('.tr-row')).toContainText(String(year-1));
   await page.selectOption('[data-k="year"]',String(year-1));await expect(page.locator('.tr-row')).toHaveCount(1);
-  await page.evaluate(()=>{S.tr.year=String(new Date().getFullYear()+1);render();});await expect(page.locator('.tr-row')).toHaveCount(0);
+  await page.evaluate(()=>{S.tr.year=String(new Date().getFullYear()+1);render();});await expect(page.locator('.tr-row')).toHaveCount(0);await expect(page.locator('[data-k="year"]')).toHaveValue(String(year+1));
   await page.click('[data-action="tr-clear"]');await expect(page.locator('[data-k="year"]')).toHaveValue('all');
  });
  test('optional linking form only lists local admissions and does not modify the target admission',async({page})=>{
@@ -98,7 +98,7 @@ test('changing metadata does not affect the existing Sankey or call external ser
 });
 
 test('explicit year choice survives deadline edits, third attempt stores 3 and year filtering also works on board cards',async({page})=>{
- await guest(page);await page.evaluate(()=>appForm(null));const year=await page.evaluate(()=>new Date().getFullYear());await page.fill('#afTitle','My third attempt');await page.selectOption('#afYear',String(year-1));await page.fill('#afDl',(year+1)+'-07-01');await expect(page.locator('#afYear')).toHaveValue(String(year-1));await page.selectOption('#afAttempt','3');await page.locator('[data-form="tr-app"] button[type="submit"]').click();expect(await page.evaluate(()=>S.apps[0].attempt)).toBe(3);await page.evaluate(()=>{S.tr.view='board';nav('#/tracker');});await expect(page.locator('.bcard')).toContainText((year-1)+' · 3rd attempt');await page.selectOption('[data-k="year"]',String(year-1));await expect(page.locator('.bcard')).toHaveCount(1);await page.evaluate(()=>{S.tr.year=String(new Date().getFullYear()+1);render();});await expect(page.locator('.bcard')).toHaveCount(0);
+ await guest(page);await page.evaluate(()=>appForm(null));const year=await page.evaluate(()=>new Date().getFullYear());await page.fill('#afTitle','My third attempt');await page.selectOption('#afYear',String(year-1));await page.fill('#afDl',(year+1)+'-07-01');await expect(page.locator('#afYear')).toHaveValue(String(year-1));await page.selectOption('#afAttempt','3');await page.locator('[data-form="tr-app"] button[type="submit"]').click();expect(await page.evaluate(()=>S.apps[0].attempt)).toBe(3);await page.evaluate(()=>{S.tr.view='board';nav('#/tracker');});await expect(page.locator('.bcard')).toContainText((year-1)+' · 3rd attempt');await page.selectOption('[data-k="year"]',String(year-1));await expect(page.locator('.bcard')).toHaveCount(1);await page.evaluate(()=>{S.tr.year=String(new Date().getFullYear()+1);render();});await expect(page.locator('.bcard')).toHaveCount(0);await expect(page.locator('[data-k="year"]')).toHaveValue(String(year+1));
 });
 
 test('unknown legacy update time stays explicitly unknown and replaced records cannot be changed by an older Undo',async({page})=>{

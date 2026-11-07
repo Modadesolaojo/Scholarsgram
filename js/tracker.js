@@ -196,6 +196,7 @@ function renderTracker(r) {
 function renderApps(r) {
   const all = S.apps, L = filteredApps(), t = S.tr;
   const due7 = all.filter(applicationDueSoon).length;
+  const years = all.map(trackerYear); if (t.year !== 'all' && Number.isInteger(+t.year)) years.push(+t.year);
   const name = displayName();
   const tile = (c, icon, k, v, d) => `<div class="tile ${c}"><div class="k">${I[icon]}${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
   $('#main').innerHTML = trackerTabs(r) + greetHTML() + `
@@ -214,7 +215,7 @@ function renderApps(r) {
       <label class="search-in">${I.search}<input type="search" data-input="tr-q" value="${esc(t.q)}" placeholder="Search title, organisation, notes" aria-label="Search applications"></label>
       <select class="sel" data-change="tr-filter" data-k="status" aria-label="Filter by status"><option value="all">All statuses</option><option value="active" ${t.status === 'active' ? 'selected' : ''}>Active only</option>${STATUSES.map(([k, l]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <select class="sel" data-change="tr-filter" data-k="cat" aria-label="Filter by category"><option value="all">All categories</option>${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${t.cat === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
-      <select class="sel" data-change="tr-filter" data-k="year" aria-label="Year"><option value="all">All years</option>${[...new Set(all.map(trackerYear))].sort((a,b)=>b-a).map(y=>`<option value="${y}" ${+t.year === y ? 'selected' : ''}>${y}</option>`).join('')}</select>
+      <select class="sel" data-change="tr-filter" data-k="year" aria-label="Year"><option value="all">All years</option>${[...new Set(years)].sort((a,b)=>b-a).map(y=>`<option value="${y}" ${+t.year === y ? 'selected' : ''}>${y}</option>`).join('')}</select>
       <select class="sel" data-change="tr-filter" data-k="sort" aria-label="Sort"><option value="deadline" ${t.sort === 'deadline' ? 'selected' : ''}>Deadline, soonest</option><option value="priority" ${t.sort === 'priority' ? 'selected' : ''}>Priority, highest</option><option value="updated" ${t.sort === 'updated' ? 'selected' : ''}>Recently updated</option><option value="title" ${t.sort === 'title' ? 'selected' : ''}>Title A–Z</option></select>
       ${t.view === 'list' && L.length ? `<button type="button" class="btn btn-ghost btn-sm sel-toggle ${UI.sel ? 'on' : ''}" data-action="${UI.sel ? 'sel-done' : 'sel-start'}" aria-pressed="${!!UI.sel}">${I.checkCircle}<span class="hide-xs">${UI.sel ? 'Selecting' : 'Select'}</span></button>` : ''}
       <div class="seg" role="group" aria-label="View"><button type="button" class="${t.view === 'list' ? 'on' : ''}" data-action="tr-view" data-v="list" aria-pressed="${t.view === 'list'}">${I.list}<span class="hide-xs">List</span></button><button type="button" class="${t.view === 'board' ? 'on' : ''}" data-action="tr-view" data-v="board" aria-pressed="${t.view === 'board'}">${I.board}<span class="hide-xs">Board</span></button></div>

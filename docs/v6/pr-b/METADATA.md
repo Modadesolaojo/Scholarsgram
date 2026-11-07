@@ -21,7 +21,7 @@ Admission reaches Offer: linked scholarship/grant proof becomes Ready, not Compl
 ## Owner decisions — proposed defaults
 
 - Keep the application envelope at v6 and version the Tracker metadata separately (trackerVersion:1) to make rollback data-safe.
-- Offer current year plus/minus two in forms. Also retain a stored/deadline-derived out-of-window year as the selected option so editing cannot silently coerce it. Year filters list actual stored years. Valid imported attempts 4-10 survive unrelated edits; an explicit new choice uses the requested 1/2/3 values.
+- Offer current year plus/minus two in forms. Also retain a stored/deadline-derived out-of-window year as the selected option so editing cannot silently coerce it. Year filters list actual stored years plus the active choice if it currently has no matching records, so the select never claims All years while filtering a hidden year. Valid imported attempts 4-10 survive unrelated edits; an explicit new choice uses the requested 1/2/3 values.
 - Unknown legacy update time stays null/inferred. Do not substitute creation time or the migration time as a claimed historical update.
 - Linking to an admission already at Offer applies the same Ready signal on explicit Save. Loading an old record never fires that signal or fabricates a historical event.
 - Ready, Complete and Not required proof tasks are not downgraded/repeated. If a linked record has no keyed proof task when an Offer signal occurs, add the optional template proof requirement and mark it Ready with the visible notice. Grants use their existing Support group; no unlinked grant gets a new row. Explicit custom tasks stay separate and unkeyed, consistent with PR A.
