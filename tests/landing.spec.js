@@ -16,6 +16,7 @@ async function savedGuest(page, { apps = true, consent = true } = {}) {
     }] : [];
     saved.hubSubs = [{ id: 'real-draft', owner: 'guest', status: 'draft', type: 'opportunity',
       fields: { title: 'My draft' }, notes: [], history: [], createdAt: 123, updatedAt: 456 }];
+    migrateTrackerState(saved);
     S = saved;
     localStorage.setItem(STORE, JSON.stringify(saved));
     return saved;

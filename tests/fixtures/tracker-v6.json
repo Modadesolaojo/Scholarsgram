@@ -1,0 +1,63 @@
+{
+  "v": 6,
+  "started": true,
+  "guestName": "Owner",
+  "theme": "light",
+  "tr": {
+    "view": "list",
+    "sort": "deadline",
+    "status": "all",
+    "cat": "all",
+    "q": ""
+  },
+  "apps": [
+    {
+      "id": "old-app",
+      "title": "My previous application",
+      "org": "My organisation",
+      "category": "scholarship",
+      "status": "submitted",
+      "priority": 2,
+      "deadline": 1719792000000,
+      "createdAt": 100,
+      "updatedAt": 200,
+      "notes": "Keep my private notes",
+      "customField": {
+        "keep": true
+      },
+      "pipeline": [
+        {
+          "id": "old-proof",
+          "title": "Proof of admission or offer",
+          "group": "Documents",
+          "phase": "pre",
+          "required": false,
+          "generated": true,
+          "status": "in_progress",
+          "completedAt": null,
+          "due": 1719700000000
+        },
+        {
+          "id": "custom-task",
+          "title": "My unusual requirement",
+          "status": "complete",
+          "completedAt": 199,
+          "phase": "pre",
+          "required": true,
+          "generated": false,
+          "notes": "Keep this"
+        }
+      ]
+    }
+  ],
+  "hubSubs": [
+    {
+      "id": "guest-draft",
+      "owner": "guest",
+      "status": "draft",
+      "fields": {
+        "title": "My local draft"
+      }
+    }
+  ]
+}

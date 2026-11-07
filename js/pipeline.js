@@ -121,7 +121,7 @@ const PIPELINE_PROGRESS_DONE = [...PIPELINE_SUBMITTED, 'waitlisted'];
 function inferPipelineKeys(a) {
   const template = TEMPLATES[a.category] || TEMPLATES.general;
   for (const t of a.pipeline || []) {
-    if (t.generated !== false && !Object.hasOwn(t, 'key') && template.some(row => row[1] === t.title)) t.key = TEMPLATE_TASK_KEYS[t.title];
+    if (t.generated !== false && !Object.hasOwn(t, 'key') && (template.some(row => row[1] === t.title) || (a.category === 'grant' && t.title === 'Proof of admission or offer'))) t.key = TEMPLATE_TASK_KEYS[t.title];
   }
 }
 const taskDeadlineApplies = a => applicationDeadlineApplies(a);
@@ -238,7 +238,7 @@ function pipelineOverview() {
   return `<div class="page-head"><div class="ptile">${I.pipeline}</div><div class="grow"><h1 class="page-title">Pipeline</h1>
       <p class="page-sub">The work inside each application, ranked by what to do next.</p></div></div>` +
     (L.length ? L.map(({ a, na, p }) => `<article class="card pl-card" data-nav="#/tracker/app/${a.id}">
-        <div class="top-r"><span class="t">${esc(a.title)}</span>${catTag(a.category)}</div>
+        <div class="top-r"><span class="t">${esc(a.title)}</span>${catTag(a.category)}</div><div class="sub">${esc(applicationMeta(a))}</div>
         <div class="row" style="margin-top:8px;gap:12px;flex-wrap:nowrap"><div class="bar" style="flex:1"><i style="width:${p.pct}%"></i></div><span class="sub" style="white-space:nowrap">${p.pct}% · ${p.done}/${p.total}</span>${dueHTML(a.deadline, a.status)}</div>
         ${na ? `<div class="na">${I.bolt}<span><b>${esc(na.task.title)}</b> · ${esc(na.why[0])}</span></div>` : ''}
       </article>`).join('')
@@ -264,13 +264,16 @@ function applyTaskCompletion(a, t, at) {
     if (prerequisite) for (const earlier of a.pipeline) if (earlier.key === prerequisite) completePipelineTask(earlier, at);
   }
 }
-function pipelineChange(a, change, { primaryId, message = 'Complete', forceUndo = false } = {}) {
-  inferPipelineKeys(a);
+function pipelineChange(a, change, { primaryId, message = 'Complete', forceUndo = false, notice: saveNotice = '' } = {}) {
+  trackerAppDefaults(a); inferPipelineKeys(a);
   const capture = (o, k) => ({ present: Object.hasOwn(o, k), value: o[k] });
   const fields = ['status', 'completedAt'];
   const before = new Map((a.pipeline || []).map(t => [t.id, Object.fromEntries(fields.map(k => [k, capture(t, k)]))]));
   const status = capture(a, 'status'), updated = capture(a, 'updatedAt');
   const at = now(); change(at); a.updatedAt = at;
+  const historyEntry = status.value !== a.status ? { status: a.status, at } : null;
+  if (historyEntry) a.statusHistory.push(historyEntry);
+  const notice = (historyEntry ? admissionOfferNotice(a, at) : '') + saveNotice;
   const changes = (a.pipeline || []).flatMap(t => {
     const was = before.get(t.id); if (!was) return [];
     const changed = fields.filter(k => was[k].present !== Object.hasOwn(t, k) || was[k].value !== t[k]);
@@ -279,9 +282,9 @@ function pipelineChange(a, change, { primaryId, message = 'Complete', forceUndo 
   const afterStatus = a.status, afterUpdated = a.updatedAt;
   const additional = changes.filter(c => c.id !== primaryId).length;
   persist(true);
-  if (!forceUndo && !additional && status.value === a.status) { toast(message, 'check'); return; }
-  toast('Also marked ' + additional + ' earlier requirements as done', 'check', () => {
-    const app = appById(a.id); if (!app) return;
+  if (!forceUndo && !additional && status.value === a.status) { toast(message + notice, 'check'); return; }
+  toast('Also marked ' + additional + ' earlier requirements as done' + notice, 'check', () => {
+    const app = appById(a.id); if (!app || app !== a) return;
     const restore = (o, k, v) => { if (v.present) o[k] = v.value; else delete o[k]; };
     for (const c of changes) {
       const task = (app.pipeline || []).find(t => t.id === c.id); if (!task) continue;
@@ -289,7 +292,9 @@ function pipelineChange(a, change, { primaryId, message = 'Complete', forceUndo 
       if (!Object.keys(c.after).every(k => Object.hasOwn(task, k) === c.after[k].present && task[k] === c.after[k].value)) continue;
       for (const k of Object.keys(c.after)) restore(task, k, c.before[k]);
     }
-    if (status.value !== afterStatus && app.status === afterStatus) restore(app, 'status', status);
+    if (historyEntry && app.status === afterStatus && app.statusHistory?.at(-1) === historyEntry) {
+      restore(app, 'status', status); app.statusHistory.pop();
+    }
     if (app.updatedAt === afterUpdated) restore(app, 'updatedAt', updated);
     persist(true); render();
   });

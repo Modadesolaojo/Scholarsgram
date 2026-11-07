@@ -7,7 +7,7 @@ async function workspace(page,category='scholarship',status='preparing') {
     clearTimeout(saveT);S=freshState();S.started=true;S.guestName='Owner';
     S.consent={data:LEGAL_VERSION,at:Date.now()-1000};
     const a={id:'local-app',title:'My application',org:'My organisation',category,status,priority:2,deadline:null,notes:'Private notes',createdAt:123,updatedAt:456,pipeline:templateTasks(category)};
-    S.apps=[a];localStorage.setItem(STORE,JSON.stringify(S));
+    trackerAppDefaults(a);S.apps=[a];localStorage.setItem(STORE,JSON.stringify(S));
   },{category,status});
   await page.goto(HOST+'/#/tracker/app/local-app');
   await expect(page.locator('.app-hero h2')).toHaveText('My application');
@@ -118,7 +118,9 @@ test('existing later-stage saved data and document bytes load without backfill o
   await workspace(page,'general','submitted');
   const before=await page.evaluate(async()=>{clearTimeout(saveT);const a=S.apps[0];a.pipeline.forEach(t=>{delete t.key;delete t.completedAt;});a.pipeline.push({id:'custom',title:'My special step',status:'in_progress',notes:'Private',phase:'pre',required:true});localStorage.setItem(STORE,JSON.stringify(S));await docs.add(new File(['Original bytes'],'private.txt'),'local-app');return JSON.parse(JSON.stringify(a));});
   await page.reload();const after=await snapshot(page);for(const t of after.pipeline)delete t.key;
-  expect(after).toEqual(before);expect(await page.evaluate(()=>S.apps[0].statusHistory)).toBeUndefined();
+  for(const key of ['cycleYear','attempt','statusHistory','linkedId'])delete after[key];
+  const legacy=structuredClone(before);for(const key of ['cycleYear','attempt','statusHistory','linkedId'])delete legacy[key];
+  expect(after).toEqual(legacy);expect(await page.evaluate(()=>S.apps[0].statusHistory)).toEqual([{status:'submitted',at:before.updatedAt,inferred:true}]);
   expect(await page.evaluate(async()=> (await docs.get((await docs.list())[0].id)).blob.text())).toBe('Original bytes');
   await expect(page.locator('.toast')).toHaveCount(0);
 });
@@ -149,7 +151,7 @@ test('local rules do not request external services or introduce application hist
   const external=[];page.on('request',r=>{if(new URL(r.url()).origin!==HOST)external.push(r.url());});
   await workspace(page,'admission');await selectTask(page,'submit','complete');await undo(page);
   expect(external).toEqual([]);
-  const a=await snapshot(page);for(const key of ['cycleYear','attempt','statusHistory','linkedId'])expect(Object.hasOwn(a,key)).toBe(false);
+  const a=await snapshot(page);expect(a.cycleYear).toEqual(expect.any(Number));expect(a.attempt).toBe(1);expect(a.linkedId).toBeNull();expect(a.statusHistory).toHaveLength(1);
 });
 
 test('Undo of Offer prevents a stale congratulations prompt',async({page})=>{
