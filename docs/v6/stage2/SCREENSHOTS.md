@@ -42,3 +42,19 @@ All eight guest states at both widths are byte-identical, including the existing
 | 390 | not-synced | [Before](screenshots/before-390-not-synced.jpg) | [After](screenshots/after-390-not-synced.jpg) |
 
 Before merge-selection is a read-only capture of the existing dialog (its production action was disabled before Stage 2); it performs no simulated merge. The after dialog uses the real new seam with test transport. The remaining local Job stays This browser; Admission/Scholarship show Account. Offline edits show Not synced yet, never Synced. Documents remain browser-only.
+
+
+## Revision follow-up in the same PR
+
+Baseline for these 16 additional captures: PR #11 commit 291440f9b74160453f913d0b253ecd8b458cef03, compared with the revised transport. Fixed clock, same seed/fixture, existing desktop/mobile styles. Guest list pairs are byte-identical at both widths; account list pairs look the same (mobile byte-identical). The conflict UI is intentionally different: pending local edit + Review toast + existing-style confirmation replace the old silent cloud adoption. The old version had no conflict review modal, so its review baseline is the normal post-conflict list, not a fabricated modal. No live data or credentials.
+
+| Width | State | Before | After |
+|---|---|---|---|
+| 1320 | guest-list | [Before](screenshots/revision-before-1320-guest-list.jpg) | [After](screenshots/revision-after-1320-guest-list.jpg) |
+| 1320 | account-list | [Before](screenshots/revision-before-1320-account-list.jpg) | [After](screenshots/revision-after-1320-account-list.jpg) |
+| 1320 | conflict-list | [Before](screenshots/revision-before-1320-conflict-list.jpg) | [After](screenshots/revision-after-1320-conflict-list.jpg) |
+| 1320 | conflict-review | [Before](screenshots/revision-before-1320-conflict-review.jpg) | [After](screenshots/revision-after-1320-conflict-review.jpg) |
+| 390 | guest-list | [Before](screenshots/revision-before-390-guest-list.jpg) | [After](screenshots/revision-after-390-guest-list.jpg) |
+| 390 | account-list | [Before](screenshots/revision-before-390-account-list.jpg) | [After](screenshots/revision-after-390-account-list.jpg) |
+| 390 | conflict-list | [Before](screenshots/revision-before-390-conflict-list.jpg) | [After](screenshots/revision-after-390-conflict-list.jpg) |
+| 390 | conflict-review | [Before](screenshots/revision-before-390-conflict-review.jpg) | [After](screenshots/revision-after-390-conflict-review.jpg) |

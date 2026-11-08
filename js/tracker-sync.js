@@ -1,6 +1,6 @@
 /* Stage 2: opt-in account copies. Documents and Sankey snapshots never enter this seam. */
 const trackerCloud = (() => {
-  const appColumns = 'id,local_id,title,org,category,status,priority,deadline,location,url,notes,hub_item_id,cohort_id,import_batch,created_at,updated_at,cycle_year,attempt,status_history,linked_application_id,tracker_write_pending';
+  const appColumns = 'id,local_id,title,org,category,status,priority,deadline,location,url,notes,hub_item_id,cohort_id,import_batch,created_at,updated_at,cycle_year,attempt,status_history,linked_application_id,tracker_write_pending,revision';
   const taskColumns = 'id,application_id,local_id,title,group_name,status,due,effort,importance,notes,external,dep_type,url,generated,required,phase,completed_at,position,created_at,updated_at,task_key';
   let locals = null, owner = null, epoch = 0, controller = new AbortController(), timer, working = false, quiet = false, ready = false, failed = false, retries = 0;
   const allowed = () => !CONFIG.demo && authAvailable() && authVerified() && !!AUTH_SERVICE.user.email_confirmed_at;
@@ -33,7 +33,7 @@ const trackerCloud = (() => {
       ids.add(t.id);
       if (length(t.notes) > 2000) fail('Requirement notes allow at most 2000 characters.');
       if (!urlOK(t.url) || !validDate(t.due) || !validDate(t.completedAt)) fail('A requirement has an invalid link or date.');
-      if (!TST[t.status] || !EFFORT[t.effort] || !IMPORTANCE[t.importance] || !['pre','post'].includes(t.phase) || length(t.depType) > 40) fail('A requirement has invalid fields.');
+      if (!TST[t.status ?? 'not_started'] || !EFFORT[t.effort ?? 'M'] || !IMPORTANCE[t.importance ?? 'medium'] || !['pre','post'].includes(t.phase ?? 'pre') || length(t.depType) > 40) fail('A requirement has invalid fields.');
     }
     return true;
   }
@@ -41,16 +41,16 @@ const trackerCloud = (() => {
     return { local_id: a.id, title: a.title, org: a.org || null, category: a.category, status: a.status, priority: a.priority,
       deadline: stamp(a.deadline), location: a.location || null, url: a.url || null, notes: a.notes || null,
       hub_item_id: uuid(a.hubId), cohort_id: uuid(a.cohortId), import_batch: a.importBatch || null,
-      created_at: stamp(a.createdAt) || stamp(at), updated_at: stamp(at), cycle_year: trackerYear(a), attempt: a.attempt,
+      created_at: stamp(a.createdAt) || stamp(at), cycle_year: trackerYear(a), attempt: a.attempt,
       status_history: (a.statusHistory || []).slice(-50).map(h => ({ status: h.status, at: h.at ?? null, ...(typeof h.inferred === 'boolean' ? { inferred: h.inferred } : {}) })),
       linked_application_id: linked, tracker_write_pending: true };
   }
   const taskRows = a => (a.pipeline || []).map((t, position) => ({ local_id: t.id, title: t.title, group_name: t.group || 'Other',
-    status: t.status, due: stamp(t.due), effort: t.effort, importance: t.importance, notes: t.notes || null,
+    status: t.status ?? 'not_started', due: stamp(t.due), effort: t.effort ?? 'M', importance: t.importance ?? 'medium', notes: t.notes || null,
     external: !!t.external, dep_type: t.depType || null, url: t.url || null, generated: !!t.generated,
-    required: !!t.required, phase: t.phase, completed_at: stamp(t.completedAt), position, task_key: t.key || null }));
+    required: t.required ?? true, phase: t.phase ?? 'pre', completed_at: stamp(t.completedAt), position, task_key: t.key || null }));
   function fingerprint(a) {
-    const row = appRow(a, 0); delete row.created_at; delete row.updated_at;
+    const row = appRow(a, 0); delete row.created_at;
     return JSON.stringify([row, a.linkedId || null, taskRows(a)]);
   }
   function fromRow(row, tasks, ids) {
@@ -73,7 +73,7 @@ const trackerCloud = (() => {
     let hash;
     try { hash = fingerprint(a); } catch { hash = JSON.stringify(a); }
     if (hash === meta.ackHash || hash === meta.pendingHash) return;
-    meta.pendingHash = hash; meta.pendingAt = initial ? a.updatedAt || now() : Math.max(now(), a.updatedAt || 0, (meta.version || 0) + 1);
+    meta.pendingHash = hash;
     meta.pending = true; meta.error = null; meta.validationError = null;
   }
   function capture() {
@@ -107,7 +107,7 @@ const trackerCloud = (() => {
     const timeout = setTimeout(abort,15000);
     try {
       const result = await query.abortSignal(child.signal); check(serial);
-      if (result.error) throw new Error('Account sync could not finish.');
+      if (result.error) { const error = new Error('Account sync could not finish.'); error.conflict = result.error.code === 'PT409'; throw error; }
       return result.data;
     } finally { clearTimeout(timeout); controller.signal.removeEventListener('abort',abort); }
   }
@@ -130,19 +130,21 @@ const trackerCloud = (() => {
       let meta = ac.meta[id];
       if (!meta) meta = ac.meta[id] = { approved: !local, local: !!local };
       meta.dbId = row.id;
+      if (!meta.approved && !meta.pending) meta.revision = row.revision;
       meta.unkeyed = !row.local_id;
       if (row.tracker_write_pending) { ac.waiting = true; continue; }
+      if (meta.conflict) { meta.conflictCloud = a; meta.conflictRevision = row.revision; continue; }
       if (meta.deleted || meta.pending) continue;
       ac.cache[id] = a;
       if (meta.approved) {
-        if (local && meta.version === a.updatedAt && meta.ackHash === fingerprint(local) && meta.cloudHash === fingerprint(a)) { ac.cache[id] = clone(local); continue; }
+        if (local && meta.revision === row.revision && meta.ackHash === fingerprint(local) && meta.cloudHash === fingerprint(a)) { ac.cache[id] = clone(local); continue; }
         if (local) {
           // Keep recorded local history older than the cloud's bounded window when they overlap.
           const first = a.statusHistory[0], index = first && local.statusHistory?.findIndex(h => h.status === first.status && (h.at ?? null) === (first.at ?? null) && !!h.inferred === !!first.inferred);
           if (index > 0) a.statusHistory = [...local.statusHistory.slice(0,index),...a.statusHistory];
           Object.assign(local,a);
         }
-        meta.version = a.updatedAt; meta.ackHash = fingerprint(local || a); meta.cloudHash = fingerprint(a); meta.pendingHash = null; meta.error = null;
+        meta.revision = row.revision; meta.ackHash = fingerprint(local || a); meta.cloudHash = fingerprint(a); meta.pendingHash = null; meta.error = null;
       }
     }
     for (const [id,meta] of Object.entries(ac.meta)) if (!found.has(id) && meta.dbId && !meta.pending && !meta.deleted) {
@@ -165,33 +167,73 @@ const trackerCloud = (() => {
     owner = next; const accounts = state().accounts;
     accounts[owner] ||= { meta: {}, cache: {} };
     compose(); capture(); const serial = epoch;
-    pull(serial).then(() => schedule()).catch(() => { if (serial !== epoch) return; quiet = false; failed = true; persist(true); paint(); schedule(); });
+    pull(serial).then(() => { for (const [id,meta] of Object.entries(account()?.meta || {})) if (meta.conflict) conflictToast(id); schedule(); }).catch(() => { if (serial !== epoch) return; quiet = false; failed = true; persist(true); paint(); schedule(); });
   }
   function schedule(delay = 1500) {
     clearTimeout(timer);
     if (!owner || !allowed() || working) return;
     timer = setTimeout(() => flush(),delay);
   }
+  function conflictToast(id) {
+    toast('Account copy changed. Your local change is kept. Not synced yet.','alert',()=>reviewConflict(id),'Review');
+  }
+  async function latestConflict(id, serial = epoch) {
+    const ac = account(), meta = ac.meta[id];
+    const query=AUTH_SERVICE.client.from('applications').select(appColumns);
+    const rows = await request(meta.dbId?query.eq('id',meta.dbId):query.eq('local_id',id),serial);
+    if(rows[0])meta.dbId=rows[0].id;
+    const tasks = rows.length ? await readPages('application_tasks',taskColumns,serial) : [];
+    const ids = new Map(Object.entries(ac.meta).filter(([,m])=>m.dbId).map(([id,m])=>[m.dbId,id]));
+    meta.conflictCloud = rows[0] ? fromRow(rows[0],tasks,ids) : null;
+    meta.conflictRevision = rows[0]?.revision || 0;
+    meta.conflictIncomplete = !!rows[0]?.tracker_write_pending;
+    return meta;
+  }
+  async function reviewConflict(id) {
+    const serial=epoch;
+    try {
+      const meta=await latestConflict(id,serial); check(serial);
+      if(meta.conflictIncomplete) {toast('The account copy is still transferring. Your local change is kept. Not synced yet.','alert');return;}
+      confirmModal({title:'Use the account copy?',body:'Your local change will stay in recovery data on this device. Cancel keeps it pending. To keep your local version instead, select it in Review and merge records.',ok:'Use account copy'},()=>{
+        if(serial!==epoch||!allowed())return;
+        const ac=account(),cloud=meta.conflictCloud;
+        meta.conflictLocal=clone(appById(id)||meta.conflictLocal);
+        delete meta.deleted;delete meta.conflict;delete meta.transfer;meta.pending=false;meta.error=null;
+        if(cloud) {
+          const local=locals.find(a=>a.id===id);
+          if(local)Object.assign(local,clone(cloud));else if(meta.local)locals.push(clone(cloud));
+          ac.cache[id]=clone(cloud);meta.revision=meta.conflictRevision;meta.ackHash=fingerprint(cloud);meta.cloudHash=meta.ackHash;meta.pendingHash=null;
+        } else {meta.approved=false;meta.dbId=null;delete ac.cache[id];}
+        compose();persist(true);paint();
+      });
+    } catch {toast('Account copy could not be loaded. Not synced yet.','alert');}
+  }
   async function write(a, meta, serial) {
     validate(a);
-    const ac = account(), hash = fingerprint(a), at = meta.pendingAt;
+    const ac = account(), hash = fingerprint(a);
     const target = a.linkedId && a.linkedId !== meta.blockedLink && ac.meta[a.linkedId]?.approved ? ac.meta[a.linkedId].dbId : null;
-    const payload = appRow(a,at,target), tasks = taskRows(a);
-    const query = meta.unkeyed ? AUTH_SERVICE.client.from('applications').update(payload).eq('id',meta.dbId).lte('updated_at',stamp(at)) : AUTH_SERVICE.client.from('applications').upsert(payload,{onConflict:'user_id,local_id'});
-    const rows = await request(query.select('id,local_id,updated_at'),serial);
-    if (!rows?.length) {
-      // The database refused an older version. Keep its local copy as a recovery record.
-      meta.conflictLocal = clone(a); meta.pending = false; meta.pendingHash = hash; meta.ackHash = null;
-      await pull(serial); toast('A newer account copy was kept. Your earlier local copy is retained on this device.','cloud'); return;
+    // Persist the accepted application revision and exact task snapshot. A failed
+    // task request resumes at that revision, never at a newly read/guessed one.
+    if (!meta.transfer || meta.transfer.hash !== hash) {
+      const payload = appRow(a,now(),target), tasks = taskRows(a);
+      const row = await request(AUTH_SERVICE.client.rpc('tracker_write_application',{
+        p_record:payload,p_expected_revision:meta.revision || 0,p_application_id:meta.dbId || null
+      }),serial);
+      if (!row?.id || !Number.isInteger(row.revision)) throw new Error('Invalid account revision.');
+      meta.dbId=row.id;meta.revision=row.revision;meta.unkeyed=false;
+      meta.transfer={hash,tasks,linkedId:target?a.linkedId:null};
+      quiet=true;persist(true);quiet=false;
     }
-    meta.dbId = rows[0].id;
-    meta.unkeyed = false;
-    await request(AUTH_SERVICE.client.rpc('tracker_replace_tasks',{p_application_id:meta.dbId,p_expected_at:stamp(at),p_tasks:tasks}),serial);
-    check(serial);
-    if (fingerprint(a) === hash) {
-      meta.pending = false; meta.ackHash = hash; meta.pendingHash = null; meta.version = at; meta.error = null;
-      meta.cloudHash = fingerprint({...a,linkedId:target?a.linkedId:null});
-      a.updatedAt = at; ac.cache[a.id] = clone(a);
+    const transfer=meta.transfer;
+    const result=await request(AUTH_SERVICE.client.rpc('tracker_replace_tasks',{
+      p_application_id:meta.dbId,p_expected_revision:meta.revision,p_tasks:transfer.tasks
+    }),serial);
+    if(!Number.isInteger(result?.revision))throw new Error('Invalid account revision.');
+    meta.revision=result.revision;delete meta.transfer;
+    if (fingerprint(a) === transfer.hash) {
+      meta.pending = false; meta.ackHash = transfer.hash; meta.pendingHash = null; meta.error = null;
+      meta.cloudHash = fingerprint({...a,linkedId:transfer.linkedId});
+      a.updatedAt = millis(result.updated_at); ac.cache[a.id] = clone(a);
     } else mark(a,meta);
   }
   async function flush() {
@@ -200,20 +242,21 @@ const trackerCloud = (() => {
     try {
       if (navigator.onLine === false) throw new Error('Not synced yet');
       if (!ready || ac.waiting) await pull(serial);
-      for (const [id,meta] of Object.entries(ac.meta)) if (meta.deleted) {
-        const removed = await request(AUTH_SERVICE.client.from('applications').delete().eq('id',meta.dbId).lte('updated_at',stamp(meta.deleted)).select('id'),serial);
-        if (!removed?.length) {
-          const newer = await request(AUTH_SERVICE.client.from('applications').select(appColumns).eq('id',meta.dbId),serial);
-          if (newer?.length) { delete meta.deleted; meta.pending = false; await pull(serial); toast('A newer account copy was kept.','cloud'); continue; }
-        }
-        delete ac.meta[id]; delete ac.cache[id];
+      for (const [id,meta] of Object.entries(ac.meta)) if (meta.deleted && !meta.conflict) {
+        try {
+          await request(AUTH_SERVICE.client.rpc('tracker_delete_application',{p_application_id:meta.dbId,p_expected_revision:meta.revision}),serial);
+          delete ac.meta[id]; delete ac.cache[id];
+        } catch(error) {if(!error.conflict)throw error;meta.conflict=true;meta.error='Not synced yet';conflictToast(id);}
       }
-      const pending = Object.entries(ac.meta).filter(([,m]) => m.approved && m.pending && !m.deleted)
+      const pending = Object.entries(ac.meta).filter(([,m]) => m.approved && m.pending && !m.deleted && !m.conflict)
         .sort(([a],[b]) => (appById(a)?.category === 'admission' ? -1 : 0) - (appById(b)?.category === 'admission' ? -1 : 0));
       for (const [id,meta] of pending) {
         const a = appById(id); if (a && !meta.validationError) {
           try { await write(a,meta,serial); }
-          catch (error) { if (!error.validation) throw error; meta.validationError = error.message; meta.error = 'Not synced yet'; toast(error.message,'alert'); }
+          catch (error) {
+            if(error.conflict){meta.conflict=true;meta.conflictLocal=clone(a);meta.pending=true;meta.error='Not synced yet';conflictToast(id);continue;}
+            if (!error.validation) throw error; meta.validationError = error.message; meta.error = 'Not synced yet'; toast(error.message,'alert');
+          }
         }
       }
       if (ac.waiting) await pull(serial);
@@ -226,11 +269,11 @@ const trackerCloud = (() => {
       if (serial === epoch) {
         working = false; quiet = true; persist(true); quiet = false; paint();
         if (failed || ac.waiting) schedule(Math.min(60000,1500 * 2 ** Math.min(++retries,6)));
-        else if (Object.values(ac.meta).some(m => m.pending && !m.validationError || m.deleted)) schedule();
+        else if (Object.values(ac.meta).some(m => !m.conflict && (m.pending && !m.validationError || m.deleted))) schedule();
       }
     }
   }
-  function candidates() { return !allowed() || !owner ? [] : S.apps.filter(a => !account().meta[a.id]?.approved && !sample(a)); }
+  function candidates() { return !allowed() || !owner ? [] : S.apps.filter(a => (!account().meta[a.id]?.approved || account().meta[a.id]?.conflict) && !sample(a)); }
   async function merge(ids) {
     if (!allowed() || !owner || working) throw new Error('Sign in with a verified email before merging.');
     if (!ready) await pull(epoch);
@@ -239,6 +282,8 @@ const trackerCloud = (() => {
     chosen.forEach(validate);
     const ac = account(), total = new Set([...Object.entries(ac.meta).filter(([,m])=>(m.dbId||m.approved)&&!m.deleted).map(([id])=>id),...chosen.map(a=>a.id)]);
     if (total.size > 1000) throw new Error('An account can have at most 1000 applications.');
+    const serial=epoch;
+    for(const a of chosen) if(ac.meta[a.id]?.conflict) { const meta=await latestConflict(a.id,serial); meta.revision=meta.conflictRevision; delete meta.conflict;delete meta.transfer; }
     let unlinked = 0;
     for (const a of chosen) {
       const meta = ac.meta[a.id] ||= { local: locals.some(x => x.id === a.id) };
@@ -249,14 +294,14 @@ const trackerCloud = (() => {
     }
     persist(true); await flush();
     const complete = !ac.waiting && !failed && chosen.every(a => !ac.meta[a.id]?.pending);
-    return { complete, count: chosen.length, unlinked };
+    return { complete, count: chosen.length, unlinked, conflicted: chosen.some(a=>ac.meta[a.id]?.conflict) };
   }
   const needsDelete = id => !!account()?.meta[id]?.approved;
   function prepareDelete(id, confirmed) {
     const meta = account()?.meta[id];
     if (!meta?.approved) return true;
     if (!confirmed) { toast('Confirm that deletion will also remove the cloud copy.','alert'); return false; }
-    if (meta.dbId) { meta.deleted = Math.max(now(),(meta.version || 0)+1); meta.pending = false; }
+    if (meta.dbId) { meta.conflictLocal = clone(appById(id)); meta.deleted = true; meta.pending = false; }
     else { delete account().meta[id]; delete account().cache[id]; }
     return true;
   }
@@ -276,7 +321,7 @@ const trackerCloud = (() => {
     onLoad:()=>{if(locals){locals=S.apps;compose();capture();}},
     preserveEmpty:id=>!!account()?.meta[id]?.approved,
     accountCount:()=>Object.values(account()?.meta || {}).filter(m=>m.dbId && !m.deleted).length,
-    validate, appRow, taskRows, fromRow };
+    validate, appRow, taskRows, fromRow, reviewConflict };
 })();
 if (!CONFIG.demo) {
   AUTH_ACCOUNT_KEYS.add('acct-merge');
@@ -285,10 +330,14 @@ if (!CONFIG.demo) {
     const button=f.querySelector('button[type="submit"]');if(button)button.disabled=true;
     try {
       const ids=[...f.querySelectorAll('input[name="ids"]:checked')].map(x=>x.value);
+      if(ids.some(id=>S.trackerCloud?.accounts[AUTH_SERVICE.user.id]?.meta[id]?.conflict)&&!f.dataset.confirmConflict) {
+        confirmModal({title:'Keep your local changes?',body:'This reloads the account revision and tries your selected local versions again. A concurrent change will still stop the write. Your previous local copy remains on this device.',ok:'Keep local changes'},()=>{f.dataset.confirmConflict='1';FORMS['acct-merge'](f);});
+        return;
+      }
       const result=await trackerCloud.merge(ids);
-      if(!f.isConnected)return;
+      if(!f.isConnected&&(!f.dataset.confirmConflict||modalOpen()))return;
       if (result.complete) {closeModal();toast('Merged '+result.count+' record'+(result.count===1?'':'s')+' into your account'+(result.unlinked?' · '+result.unlinked+' linked admission not selected; link left empty':''),'cloud');render();}
-      else toast('Saved on this device. Not synced yet; retrying automatically.','alert');
+      else toast(result.conflicted?'Saved on this device. Not synced yet; resolve the conflict before retrying.':'Saved on this device. Not synced yet; retrying automatically.','alert');
     } catch(error) { toast(error.message,'alert'); }
     finally {delete f.dataset.busy;if(button)button.disabled=false;}
   };

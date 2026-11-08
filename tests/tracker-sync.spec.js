@@ -10,7 +10,7 @@ const writes=()=>server.calls.filter(q=>q.op!=='select');
 test('nothing uploads before selection; merge writes applications, tasks/keys and admission links in order',async({page})=>{
  await guestData(page);const admission=await add(page),scholarship=await add(page,'scholarship',{linkedId:admission});await add(page,'job');await page.evaluate(async()=>{await docs.add(new File(['Original bytes'],'local.txt'),S.apps[0].id);UI.skSnapshot=snapshotCopy(S.apps);});expect(writes()).toEqual([]);
  await page.evaluate(()=>openAccount('account'));await page.click('[data-action="acct-merge"]');const checks=page.locator('[data-form="acct-merge"] input');for(let i=0;i<await checks.count();i++)await checks.nth(i).uncheck();await page.locator('input[value="'+admission+'"]').check();await page.locator('input[value="'+scholarship+'"]').check();await page.locator('[data-form="acct-merge"] button[type="submit"]').click();await expect(page.locator('.toast').last()).toContainText('Merged 2');
- const data=server.db('account-a');expect(data.apps).toHaveLength(2);const a=data.apps.find(a=>a.local_id===admission),s=data.apps.find(a=>a.local_id===scholarship);expect(s.linked_application_id).toBe(a.id);expect(writes().filter(q=>q.op==='upsert').map(q=>q.body.local_id)).toEqual([admission,scholarship]);expect(data.tasks.some(t=>t.task_key==='proof_of_admission')).toBe(true);expect(data.apps.every(a=>a.cycle_year===2027&&a.attempt===2&&Array.isArray(a.status_history))).toBe(true);expect(JSON.stringify(writes())).not.toMatch(/Original bytes|skSnapshot|statusHistory|user_id":/);expect(await page.evaluate(async()=> (await docs.get((await docs.list())[0].id)).blob.text())).toBe('Original bytes');
+ const data=server.db('account-a');expect(data.apps).toHaveLength(2);const a=data.apps.find(a=>a.local_id===admission),s=data.apps.find(a=>a.local_id===scholarship);expect(s.linked_application_id).toBe(a.id);expect(writes().filter(q=>q.table==='tracker_write_application').map(q=>q.body.p_record.local_id)).toEqual([admission,scholarship]);expect(data.tasks.some(t=>t.task_key==='proof_of_admission')).toBe(true);expect(data.apps.every(a=>a.cycle_year===2027&&a.attempt===2&&Array.isArray(a.status_history))).toBe(true);expect(JSON.stringify(writes())).not.toMatch(/Original bytes|skSnapshot|statusHistory|user_id":/);expect(await page.evaluate(async()=> (await docs.get((await docs.list())[0].id)).blob.text())).toBe('Original bytes');
 });
 test('omitted admission link is left empty and reported in merge summary',async({page})=>{
  await guestData(page);const a=await add(page),s=await add(page,'scholarship',{linkedId:a});await page.evaluate(()=>openAccount('account'));await page.click('[data-action="acct-merge"]');await page.locator('input[value="'+a+'"]').uncheck();await page.locator('[data-form="acct-merge"] button[type="submit"]').click();await expect(page.locator('.toast').last()).toContainText('link left empty');expect(server.db('account-a').apps[0].linked_application_id).toBeNull();
@@ -23,7 +23,7 @@ test('single and bulk deletion require explicit cloud warning; cancellation and 
  const next=await add(page);await merge(page,[next]);await page.evaluate(id=>{UI.sel=new Set([id]);ACTIONS['sel-del']();},next);await expect(page.getByRole('alertdialog')).toContainText('also remove their cloud copies');await page.click('[data-action="confirm-ok"]');await expect.poll(()=>server.db('account-a').apps.length).toBe(0);
 });
 test('partial failure is not synced; local edit survives refresh and retries with backoff',async({page})=>{
- await guestData(page);const id=await add(page);server.failNext(q=>q.op==='rpc');const result=await merge(page,[id]);expect(result.complete).toBe(false);await expect(page.locator('.page-sub .sync-chip')).toContainText('Not synced yet');expect(await page.evaluate(id=>!!appById(id),id)).toBe(true);await page.reload();await expect.poll(()=>server.db('account-a').tasks.length).toBeGreaterThan(0);await expect.poll(()=>page.evaluate(()=>trackerCloud.summary()?.label)).toBe('Synced');
+ await guestData(page);const id=await add(page);server.failNext(q=>q.table==='tracker_replace_tasks');const result=await merge(page,[id]);expect(result.complete).toBe(false);await expect(page.locator('.page-sub .sync-chip')).toContainText('Not synced yet');expect(await page.evaluate(id=>!!appById(id),id)).toBe(true);await page.reload();await expect.poll(()=>server.db('account-a').tasks.length).toBeGreaterThan(0);await expect.poll(()=>page.evaluate(()=>trackerCloud.summary()?.label)).toBe('Synced');
 });
 test('offline edits remain local and online resumes; sign-out keeps originals, drafts and document bytes',async({page,context})=>{
  await guestData(page);const id=await add(page);await merge(page,[id]);await context.setOffline(true);await page.evaluate(id=>{S.hubSubs=[{id:'draft',owner:'guest',status:'draft',fields:{title:'Local draft'}}];trApi.save({notes:'Offline edit'},id);persist(true);},id);await page.evaluate(async id=>docs.add(new File(['Device bytes'],'my.txt'),id),id);await expect(page.locator('.page-sub .sync-chip')).toContainText('Not synced yet');expect(server.db('account-a').apps[0].notes).toBe('My notes');await context.setOffline(false);await expect.poll(()=>server.db('account-a').apps[0].notes).toBe('Offline edit');await page.evaluate(()=>authSignOut());expect(await page.evaluate(id=>appById(id).notes,id)).toBe('Offline edit');expect(await page.evaluate(()=>S.hubSubs[0].fields.title)).toBe('Local draft');expect(await page.evaluate(async()=> (await docs.get((await docs.list())[0].id)).blob.text())).toBe('Device bytes');
@@ -39,8 +39,8 @@ test('account B never sees or uploads A cloud-only cache; same local_id is dedup
 test('validation rejects limits and sample records before any writes, and history upload keeps newest 50 without truncating local history',async({page})=>{
  await guestData(page);const id=await add(page);const errors=await page.evaluate(id=>{const a=appById(id),base=structuredClone(a),bad=[{title:'x'},{title:'x'.repeat(201)},{url:'ftp://example.test'},{notes:'x'.repeat(5001)},{pipeline:Array.from({length:201},(_,i)=>({...base.pipeline[0],id:'t'+i}))},{pipeline:[{...base.pipeline[0],notes:'x'.repeat(2001)}]},{sample:true}];return bad.map(fields=>{try{trackerCloud.validate({...base,...fields});return false;}catch{return true;}});},id);expect(errors.every(Boolean)).toBe(true);expect(writes()).toEqual([]);await page.evaluate(id=>{appById(id).statusHistory=Array.from({length:65},(_,at)=>({status:'preparing',at}));persist(true);},id);await merge(page,[id]);expect(server.db('account-a').apps[0].status_history).toHaveLength(50);expect(server.db('account-a').apps[0].status_history[0].at).toBe(15);expect(await page.evaluate(id=>appById(id).statusHistory.length,id)).toBe(65);
 });
-test('newer cloud version wins over an older queued edit and concurrent app/task versions are guarded',async({page})=>{
- await guestData(page);const id=await add(page);await merge(page,[id]);await page.evaluate(id=>trApi.save({notes:'Older local edit'},id),id);const row=server.db('account-a').apps[0];row.notes='Newer account edit';row.updated_at=new Date(Date.now()+60000).toISOString();await page.evaluate(()=>trackerCloud.flush());expect(row.notes).toBe('Newer account edit');expect(await page.evaluate(id=>appById(id).notes,id)).toBe('Newer account edit');expect(await page.evaluate(()=>Object.values(S.trackerCloud.accounts)[0].meta[S.apps[0].id].conflictLocal.notes)).toBe('Older local edit');
+test('a revision conflict keeps the local edit pending instead of silently adopting cloud',async({page})=>{
+ await guestData(page);const id=await add(page);await merge(page,[id]);await page.evaluate(id=>trApi.save({notes:'Older local edit'},id),id);const row=server.db('account-a').apps[0];row.notes='Newer account edit';row.revision++;await page.evaluate(()=>trackerCloud.flush());expect(row.notes).toBe('Newer account edit');expect(await page.evaluate(id=>appById(id).notes,id)).toBe('Older local edit');await expect(page.locator('.page-sub .sync-chip')).toContainText('Not synced yet');expect(await page.evaluate(()=>Object.values(S.trackerCloud.accounts)[0].meta[S.apps[0].id].conflictLocal.notes)).toBe('Older local edit');
 });
 test('unverified sessions do not read or write Tracker tables',async({browser})=>{
  const ctx=await browser.newContext();await mockTracker(ctx,server,{userId:'unverified',unverified:true});const p=await ctx.newPage();await p.goto(HOST);await p.locator('#splash').waitFor({state:'detached'});expect(await p.evaluate(()=>trackerCloud.allowed())).toBe(false);expect(server.calls).toEqual([]);await ctx.close();
@@ -52,7 +52,7 @@ test('removing requirements syncs their deletion; an unselected sample record is
  await guestData(page);const id=await add(page),sampleId=await add(page,'job',{sample:true});const refused=await page.evaluate(async id=>{try{await trackerCloud.merge([id]);return false;}catch{return true;}},sampleId);expect(refused).toBe(true);expect(writes()).toEqual([]);await merge(page,[id]);const count=server.db('account-a').tasks.length;await page.evaluate(id=>{appById(id).pipeline.pop();persist(true);},id);await expect.poll(()=>server.db('account-a').tasks.length).toBe(count-1);expect(server.db('account-a').apps.some(a=>a.local_id===sampleId)).toBe(false);
 });
 test('a partial pipeline write stays pending in another browser until it commits',async({page,browser})=>{
- await guestData(page);const id=await add(page);server.failNext(q=>q.op==='rpc');await merge(page,[id]);expect(server.db('account-a').apps[0].tracker_write_pending).toBe(true);const ctx=await browser.newContext();await mockTracker(ctx,server,{userId:'account-a'});const other=await ctx.newPage();await other.goto(HOST);await other.locator('#splash').waitFor({state:'detached'});await expect.poll(()=>other.evaluate(()=>trackerCloud.summary()?.label)).toBe('Not synced yet');await page.evaluate(()=>trackerCloud.flush());await expect.poll(()=>server.db('account-a').apps[0].tracker_write_pending).toBe(false);await expect.poll(()=>other.evaluate(()=>S.apps.length)).toBe(1);await expect.poll(()=>other.evaluate(()=>trackerCloud.summary()?.label)).toBe('Synced');await ctx.close();
+ await guestData(page);const id=await add(page);server.failNext(q=>q.table==='tracker_replace_tasks');await merge(page,[id]);expect(server.db('account-a').apps[0].tracker_write_pending).toBe(true);const ctx=await browser.newContext();await mockTracker(ctx,server,{userId:'account-a'});const other=await ctx.newPage();await other.goto(HOST);await other.locator('#splash').waitFor({state:'detached'});await expect.poll(()=>other.evaluate(()=>trackerCloud.summary()?.label)).toBe('Not synced yet');await page.evaluate(()=>trackerCloud.flush());await expect.poll(()=>server.db('account-a').apps[0].tracker_write_pending).toBe(false);await expect.poll(()=>other.evaluate(()=>S.apps.length)).toBe(1);await expect.poll(()=>other.evaluate(()=>trackerCloud.summary()?.label)).toBe('Synced');await ctx.close();
 });
 test('account switch aborts in-flight work and never sends A data with B credentials',async({page})=>{
  await guestData(page);const id=await add(page);let release;server.delayNext(new Promise(resolve=>release=resolve));await page.evaluate(id=>{window.pendingMerge=trackerCloud.merge([id]);},id);await expect.poll(()=>writes().length).toBe(1);await page.evaluate(()=>window.__authSwitch('account-b'));await expect.poll(()=>page.evaluate(()=>AUTH_SERVICE.user?.id)).toBe('account-b');release();await expect.poll(()=>page.evaluate(()=>trackerCloud.summary()?.label)).toBe('This browser');expect(server.calls.filter(q=>q.owner==='account-b'&&q.op!=='select')).toEqual([]);expect(server.db('account-b').apps).toEqual([]);
@@ -73,8 +73,89 @@ test('an intentionally empty account pipeline stays empty on render, refresh and
  await guestData(page);const id=await add(page);await merge(page,[id]);await page.evaluate(id=>{appById(id).pipeline=[];persist(true);render();},id);await expect.poll(()=>server.db('account-a').tasks.length).toBe(0);expect(await page.evaluate(id=>appById(id).pipeline.length,id)).toBe(0);await page.reload();await expect.poll(()=>page.evaluate(()=>trackerCloud.summary()?.label)).toBe('Synced');expect(await page.evaluate(id=>appById(id).pipeline.length,id)).toBe(0);const ctx=await browser.newContext();await mockTracker(ctx,server,{userId:'account-a'});const other=await ctx.newPage();await guestDataExisting(other);expect(await other.evaluate(()=>S.apps[0].pipeline.length)).toBe(0);await ctx.close();
 });
 test('edits during an in-flight write use separate application/pipeline snapshots',async({page})=>{
- await guestData(page);const id=await add(page);await merge(page,[id]);let release;server.delayNext(new Promise(resolve=>release=resolve));await page.evaluate(id=>{trApi.save({notes:'First write'},id);window.inFlight=trackerCloud.flush();},id);await expect.poll(()=>writes().filter(q=>q.op==='upsert').length).toBe(2);await page.evaluate(id=>trApi.setStatus(id,'submitted'),id);release();await page.evaluate(()=>window.inFlight);await expect.poll(()=>server.db('account-a').apps[0].status).toBe('submitted');await expect.poll(()=>writes().filter(q=>q.op==='rpc').length).toBe(3);const batches=writes().filter(q=>q.op==='rpc').map(q=>q.body.p_tasks.filter(t=>t.required&&t.phase==='pre').every(t=>t.status==='complete'));expect(batches).toEqual([false,false,true]);
+ await guestData(page);const id=await add(page);await merge(page,[id]);let release;server.delayNext(new Promise(resolve=>release=resolve));await page.evaluate(id=>{trApi.save({notes:'First write'},id);window.inFlight=trackerCloud.flush();},id);await expect.poll(()=>writes().filter(q=>q.table==='tracker_write_application').length).toBe(2);await page.evaluate(id=>trApi.setStatus(id,'submitted'),id);release();await page.evaluate(()=>window.inFlight);await expect.poll(()=>server.db('account-a').apps[0].status).toBe('submitted');await expect.poll(()=>writes().filter(q=>q.table==='tracker_replace_tasks').length).toBe(3);const batches=writes().filter(q=>q.table==='tracker_replace_tasks').map(q=>q.body.p_tasks.filter(t=>t.required&&t.phase==='pre').every(t=>t.status==='complete'));expect(batches).toEqual([false,false,true]);
 });
 test('JSONB key reordering cannot discard older local history when a newer cloud edit arrives',async({page})=>{
- await guestData(page);const id=await add(page);await page.evaluate(id=>{appById(id).statusHistory=Array.from({length:65},(_,at)=>({status:'preparing',at}));persist(true);},id);await merge(page,[id]);const row=server.db('account-a').apps[0];row.notes='Remote note';row.updated_at=new Date(Date.now()+1).toISOString();row.status_history=row.status_history.map(h=>({at:h.at,status:h.status,...(h.inferred?{inferred:true}:{})}));await page.reload();await expect.poll(()=>page.evaluate(()=>trackerCloud.summary()?.label)).toBe('Synced');expect(await page.evaluate(id=>[appById(id).notes,appById(id).statusHistory.length,appById(id).statusHistory[0].at],id)).toEqual(['Remote note',65,0]);
+ await guestData(page);const id=await add(page);await page.evaluate(id=>{appById(id).statusHistory=Array.from({length:65},(_,at)=>({status:'preparing',at}));persist(true);},id);await merge(page,[id]);const row=server.db('account-a').apps[0];row.notes='Remote note';row.revision++;row.status_history=row.status_history.map(h=>({at:h.at,status:h.status,...(h.inferred?{inferred:true}:{})}));await page.reload();await expect.poll(()=>page.evaluate(()=>trackerCloud.summary()?.label)).toBe('Synced');expect(await page.evaluate(id=>[appById(id).notes,appById(id).statusHistory.length,appById(id).statusHistory[0].at],id)).toEqual(['Remote note',65,0]);
+});
+
+
+test('a future device clock cannot lock out a correct device or set the server revision',async({page,browser})=>{
+ await guestData(page);await page.clock.setFixedTime(new Date('2099-01-01T00:00:00Z'));const id=await add(page);await merge(page,[id]);
+ const row=server.db('account-a').apps[0];expect(row.revision).toBe(2);expect(Date.parse(row.updated_at)).toBeLessThan(Date.UTC(2099,0,1));
+ const sent=writes().find(q=>q.table==='tracker_write_application').body.p_record;expect(sent).not.toHaveProperty('revision');expect(sent).not.toHaveProperty('updated_at');
+ const ctx=await browser.newContext();await mockTracker(ctx,server,{userId:'account-a'});const other=await ctx.newPage();await guestDataExisting(other);
+ await other.evaluate(id=>trApi.save({notes:'Correct clock edit'},id),id);await other.evaluate(()=>trackerCloud.flush());
+ expect(row.notes).toBe('Correct clock edit');expect(row.revision).toBe(4);await expect.poll(()=>other.evaluate(()=>trackerCloud.summary()?.label)).toBe('Synced');await ctx.close();
+});
+
+test('old application, task and deletion retries raise conflicts and change no cloud data',async({page})=>{
+ await guestData(page);const id=await add(page);await merge(page,[id]);
+ const oldApp=structuredClone(writes().find(q=>q.table==='tracker_write_application')),oldTasks=structuredClone(writes().find(q=>q.table==='tracker_replace_tasks'));
+ const oldRevision=server.db('account-a').apps[0].revision;
+ await page.evaluate(id=>trApi.save({notes:'Latest edit'},id),id);await page.evaluate(()=>trackerCloud.flush());
+ const before=structuredClone(server.db('account-a'));
+ for(const q of [oldApp,oldTasks,{owner:'account-a',op:'rpc',table:'tracker_delete_application',body:{p_application_id:before.apps[0].id,p_expected_revision:oldRevision}}]){
+  expect((await server.api(q)).error?.code).toBe('PT409');expect(server.db('account-a')).toEqual(before);
+ }
+});
+
+test('two devices at the same revision cannot overwrite each other; conflict stays pending across refresh',async({page,browser})=>{
+ await guestData(page);const id=await add(page);await merge(page,[id]);const ctx=await browser.newContext();await mockTracker(ctx,server,{userId:'account-a'});const other=await ctx.newPage();await guestDataExisting(other);
+ let release;server.delayNext(new Promise(resolve=>release=resolve));
+ await page.evaluate(id=>{trApi.save({notes:'Device A local edit'},id);window.pendingWrite=trackerCloud.flush();},id);
+ await expect.poll(()=>writes().filter(q=>q.table==='tracker_write_application').length).toBe(2);
+ await other.evaluate(id=>trApi.save({notes:'Device B accepted edit'},id),id);await other.evaluate(()=>trackerCloud.flush());release();await page.evaluate(()=>window.pendingWrite);
+ expect(server.db('account-a').apps[0].notes).toBe('Device B accepted edit');expect(await page.evaluate(id=>appById(id).notes,id)).toBe('Device A local edit');
+ await expect(page.locator('.page-sub .sync-chip')).toContainText('Not synced yet');await expect(page.locator('.toast').last()).toContainText('Account copy changed');
+ const count=writes().length;await page.evaluate(()=>trackerCloud.flush());expect(writes()).toHaveLength(count);
+ await page.reload();await expect.poll(()=>page.evaluate(()=>trackerCloud.summary()?.label)).toBe('Not synced yet');expect(await page.evaluate(id=>appById(id).notes,id)).toBe('Device A local edit');await ctx.close();
+});
+
+test('owner can explicitly use the cloud copy or re-merge the kept local edit after a conflict',async({page})=>{
+ await guestData(page);const id=await add(page);await merge(page,[id]);const row=server.db('account-a').apps[0];
+ await page.evaluate(id=>trApi.save({notes:'Kept local edit'},id),id);row.notes='Cloud edit';row.revision++;await page.evaluate(()=>trackerCloud.flush());
+ await page.getByRole('button',{name:'Review',exact:true}).click();await expect(page.getByRole('alertdialog')).toContainText('Use the account copy?');await page.click('[data-action="close"]');expect(await page.evaluate(id=>appById(id).notes,id)).toBe('Kept local edit');
+ await page.evaluate(id=>trackerCloud.reviewConflict(id),id);await page.click('[data-action="confirm-ok"]');expect(await page.evaluate(id=>appById(id).notes,id)).toBe('Cloud edit');expect(await page.evaluate(()=>trackerCloud.summary().label)).toBe('Synced');expect(await page.evaluate(id=>S.trackerCloud.accounts['account-a'].meta[id].conflictLocal.notes,id)).toBe('Kept local edit');
+ await page.evaluate(id=>trApi.save({notes:'Owner local choice'},id),id);row.notes='Another cloud edit';row.revision++;await page.evaluate(()=>trackerCloud.flush());await merge(page,[id]);expect(row.notes).toBe('Owner local choice');expect(await page.evaluate(()=>trackerCloud.summary().label)).toBe('Synced');
+});
+
+test('pipeline defaults fill missing or null optional fields, preserve explicit false, and ignore task clocks',async({page})=>{
+ await guestData(page);const id=await add(page);await merge(page,[id]);const row=server.db('account-a').apps[0];server.db('account-a').tasks[0].updated_at='2099-01-01T00:00:00.123456Z';
+ const q={owner:'account-a',op:'rpc',table:'tracker_replace_tasks',body:{p_application_id:row.id,p_expected_revision:row.revision,p_tasks:[{local_id:'minimal',title:'Minimal requirement'},{local_id:'nullable',title:'Nullable requirement',group_name:null,status:null,effort:null,importance:null,external:null,generated:null,required:false,phase:null,position:null}]}};
+ const result=await server.api(q);expect(result.error).toBeNull();expect(result.data.revision).toBe(3);
+ expect(server.db('account-a').tasks[0]).toMatchObject({group_name:'Other',status:'not_started',effort:'M',importance:'medium',external:false,generated:false,required:true,phase:'pre',position:0});expect(server.db('account-a').tasks[1].required).toBe(false);
+ expect(server.db('account-a').tasks.every(t=>Date.parse(t.updated_at)<Date.UTC(2099,0,1))).toBe(true);
+ expect((await server.api(q)).error?.code).toBe('PT409');
+});
+
+
+test('a local pipeline with missing optional fields uploads defaults without changing guest shapes',async({page})=>{
+ await guestData(page);const id=await add(page);await page.evaluate(id=>{appById(id).pipeline=[{id:'minimal',title:'Minimal task'}];persist(true);},id);expect((await merge(page,[id])).complete).toBe(true);
+ expect(server.db('account-a').tasks[0]).toMatchObject({group_name:'Other',status:'not_started',effort:'M',importance:'medium',external:false,generated:false,required:true,phase:'pre',position:0});
+ expect(await page.evaluate(id=>appById(id).pipeline[0],id)).toEqual({id:'minimal',title:'Minimal task'});
+});
+
+test('a conflicting create can discover its own cloud row by local_id and re-merge explicitly',async({page})=>{
+ await guestData(page);const id=await add(page);
+ await server.api({owner:'account-a',op:'rpc',table:'tracker_write_application',body:{p_expected_revision:0,p_record:{local_id:id,title:'Other device created',category:'admission',status:'preparing',priority:2,cycle_year:2027,attempt:2,status_history:[]}}});
+ const row=server.db('account-a').apps[0];row.tracker_write_pending=false;
+ expect((await merge(page,[id])).complete).toBe(false);expect(await page.evaluate(()=>trackerCloud.summary().label)).toBe('Not synced yet');
+ expect((await merge(page,[id])).complete).toBe(true);expect(row.title).toBe('My admission');
+});
+
+test('a stale confirmed cloud deletion is a visible conflict; choosing cloud restores the local copy',async({page})=>{
+ await guestData(page);const id=await add(page);await merge(page,[id]);await page.evaluate(id=>trApi.remove(id,{cloudConfirmed:true}),id);
+ const row=server.db('account-a').apps[0];row.notes='Remote edit before deletion';row.revision++;await page.evaluate(()=>trackerCloud.flush());
+ expect(server.db('account-a').apps).toHaveLength(1);expect(await page.evaluate(()=>trackerCloud.summary().label)).toBe('Not synced yet');
+ await page.evaluate(id=>trackerCloud.reviewConflict(id),id);await page.click('[data-action="confirm-ok"]');expect(await page.evaluate(id=>appById(id).notes,id)).toBe('Remote edit before deletion');expect(await page.evaluate(()=>trackerCloud.summary().label)).toBe('Synced');
+});
+
+
+test('re-merging a conflicted record requires the existing-style local-choice confirmation',async({page})=>{
+ await guestData(page);const id=await add(page);await merge(page,[id]);await page.evaluate(id=>trApi.save({notes:'Explicit local choice'},id),id);const row=server.db('account-a').apps[0];row.notes='Other device';row.revision++;await page.evaluate(()=>trackerCloud.flush());
+ await page.evaluate(()=>openAccount('account'));await page.click('[data-action="acct-merge"]');await page.locator('[data-form="acct-merge"] button[type="submit"]').click();
+ await expect(page.getByRole('alertdialog')).toContainText('Keep your local changes?');expect(row.notes).toBe('Other device');await page.click('[data-action="close"]');expect(row.notes).toBe('Other device');
+ await page.evaluate(()=>openAccount('account'));await page.click('[data-action="acct-merge"]');await page.locator('[data-form="acct-merge"] button[type="submit"]').click();await page.click('[data-action="confirm-ok"]');
+ await expect.poll(()=>row.notes).toBe('Explicit local choice');await expect.poll(()=>page.evaluate(()=>trackerCloud.summary().label)).toBe('Synced');await expect(page.locator('.toast').last()).toContainText('Merged 1');
 });

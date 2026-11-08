@@ -323,11 +323,11 @@ const route = () => {
 const nav = h => { if (location.hash === h) render(); else location.hash = h; };
 
 /* ---------- toast, modal, confirm ---------- */
-const toast = (msg, icon, undo) => {
+const toast = (msg, icon, undo, actionLabel = 'Undo') => {
   const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status');
   t.innerHTML = (icon && I[icon] ? I[icon] : '') + `<span>${esc(msg)}</span>`;
   if (undo) {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm'; b.textContent = 'Undo';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm'; b.textContent = actionLabel;
     b.style.pointerEvents = 'auto';
     b.addEventListener('click', e => { e.stopPropagation(); t.remove(); undo(); }, { once: true });
     t.appendChild(b);
