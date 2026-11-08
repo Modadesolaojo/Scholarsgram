@@ -181,7 +181,7 @@ const trackerCloud = (() => {
     const ac = account(), meta = ac.meta[id];
     const query=AUTH_SERVICE.client.from('applications').select(appColumns);
     const rows = await request(meta.dbId?query.eq('id',meta.dbId):query.eq('local_id',id),serial);
-    if(rows[0])meta.dbId=rows[0].id;
+    meta.dbId=rows[0]?.id || null;
     const tasks = rows.length ? await readPages('application_tasks',taskColumns,serial) : [];
     const ids = new Map(Object.entries(ac.meta).filter(([,m])=>m.dbId).map(([id,m])=>[m.dbId,id]));
     meta.conflictCloud = rows[0] ? fromRow(rows[0],tasks,ids) : null;

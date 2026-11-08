@@ -159,3 +159,12 @@ test('re-merging a conflicted record requires the existing-style local-choice co
  await page.evaluate(()=>openAccount('account'));await page.click('[data-action="acct-merge"]');await page.locator('[data-form="acct-merge"] button[type="submit"]').click();await page.click('[data-action="confirm-ok"]');
  await expect.poll(()=>row.notes).toBe('Explicit local choice');await expect.poll(()=>page.evaluate(()=>trackerCloud.summary().label)).toBe('Synced');await expect(page.locator('.toast').last()).toContainText('Merged 1');
 });
+
+
+test('explicitly re-merging after a remote deletion creates a fresh cloud copy without losing the local edit',async({page})=>{
+ await guestData(page);const id=await add(page);await merge(page,[id]);const row=server.db('account-a').apps[0];
+ await server.api({owner:'account-a',op:'rpc',table:'tracker_delete_application',body:{p_application_id:row.id,p_expected_revision:row.revision}});
+ await page.evaluate(id=>trApi.save({notes:'Retained after remote deletion'},id),id);await page.evaluate(()=>trackerCloud.flush());
+ expect(await page.evaluate(()=>trackerCloud.summary().label)).toBe('Not synced yet');expect((await merge(page,[id])).complete).toBe(true);
+ expect(server.db('account-a').apps[0]).toMatchObject({local_id:id,notes:'Retained after remote deletion',revision:2});expect(server.db('account-a').apps[0].id).not.toBe(row.id);
+});
