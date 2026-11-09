@@ -1,5 +1,5 @@
 -- =====================================================================
--- RLS CHECKS for stages 1 and 2. Run in the Supabase SQL editor on the TEST project.
+-- RLS CHECKS for stages 1, 2 and 3. Run in the Supabase SQL editor on the TEST project.
 -- Before running: sign up TWO real test accounts through the app preview, then
 -- replace USER_A_UUID and USER_B_UUID below (Authentication -> Users -> copy the "User UID").
 -- Everything runs inside a transaction and is rolled back at the end.
@@ -100,6 +100,86 @@ do $$ begin
   exception when others then
     if sqlerrm like 'FAIL:%' then raise; end if;
     raise notice 'PASS: anon blocked from applications';
+  end;
+end $$;
+
+-- =====================================================================
+-- STAGE 3: community identity (pseudonyms). Needs stage 3 applied.
+-- Both test users are marked eligible inside this transaction only.
+-- =====================================================================
+reset role;
+update public.profiles set adult_confirmed_at = now(), guidelines_accepted_at = now(), eligible_at = now()
+ where user_id in ('USER_A_UUID'::uuid, 'USER_B_UUID'::uuid);
+
+-- 8. A creates a pseudonym; format and uniqueness rules are enforced server-side
+select pg_temp.act_as('USER_A_UUID');
+select public.community_profile_create('QA_Stage3_Owl');
+do $$ begin
+  if (public.alias_check('qa_stage3_owl')->>'ok')::boolean then raise exception 'FAIL: duplicate alias allowed (ignoring case)'; end if;
+  if (public.alias_check('Admin123')->>'ok')::boolean then raise exception 'FAIL: reserved alias allowed'; end if;
+  if (public.alias_check('me@gmail.com')->>'ok')::boolean then raise exception 'FAIL: email-style alias allowed'; end if;
+  raise notice 'PASS: alias rules enforced (unique ignoring case, reserved, email)';
+end $$;
+
+-- 9. B cannot take A's name and cannot read internal ids or other profiles
+reset role;
+select pg_temp.act_as('USER_B_UUID');
+do $$ begin
+  begin
+    perform public.community_profile_create('qa_stage3_owl');
+    raise exception 'FAIL: B took A alias';
+  exception when others then
+    if sqlerrm like 'FAIL:%' then raise; end if;
+    raise notice 'PASS: B cannot take A alias';
+  end;
+  begin
+    perform user_id from public.community_profiles limit 1;
+    raise exception 'FAIL: user_id column is readable';
+  exception when others then
+    if sqlerrm like 'FAIL:%' then raise; end if;
+    raise notice 'PASS: user_id column is not readable';
+  end;
+  begin
+    perform 1 from public.pseudonym_history limit 1;
+    raise exception 'FAIL: pseudonym_history is directly readable';
+  exception when others then
+    if sqlerrm like 'FAIL:%' then raise; end if;
+    raise notice 'PASS: pseudonym_history is not directly readable';
+  end;
+  if (select count(*) from public.community_profiles) <> 0 then raise exception 'FAIL: B can see A community profile'; end if;
+  raise notice 'PASS: B sees no other community profiles';
+end $$;
+
+-- 10. A renames once per 30 days; the old name stays reserved for 90 days
+reset role;
+select pg_temp.act_as('USER_A_UUID');
+select public.alias_change('QA_Stage3_Ibis');
+do $$ begin
+  begin
+    perform public.alias_change('QA_Stage3_Cedar');
+    raise exception 'FAIL: second rename within 30 days allowed';
+  exception when others then
+    if sqlerrm like 'FAIL:%' then raise; end if;
+    raise notice 'PASS: 30-day rename rule';
+  end;
+end $$;
+reset role;
+select pg_temp.act_as('USER_B_UUID');
+do $$ begin
+  if (public.alias_check('QA_Stage3_Owl')->>'ok')::boolean then raise exception 'FAIL: A old name not reserved'; end if;
+  raise notice 'PASS: old name reserved for 90 days';
+end $$;
+
+-- 11. Signed-out visitors cannot call identity functions
+reset role;
+set local role anon;
+do $$ begin
+  begin
+    perform public.alias_check('Free_Name_1');
+    raise exception 'FAIL: anon called alias_check';
+  exception when others then
+    if sqlerrm like 'FAIL:%' then raise; end if;
+    raise notice 'PASS: anon blocked from identity functions';
   end;
 end $$;
 
