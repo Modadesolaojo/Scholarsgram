@@ -43,7 +43,7 @@ test('sign up requires consent, uses public metadata and shows real verification
   await expect.poll(()=>page.evaluate(()=>signedIn())).toBe(true);
   await expect(page.locator('#modalRoot')).toContainText('Verified');
 });
-test('log in, own profile projection, eligibility RPC and display-name save; no Tracker uploads',async({page})=>{
+test('log in, own profile projection, eligibility RPC and display-name save; no automatic Tracker uploads',async({page})=>{
   await login(page);
   await expect(page.locator('#landing')).toHaveCount(0);
   await page.locator('#topActions [data-action="account"]').click();
@@ -58,7 +58,7 @@ test('log in, own profile projection, eligibility RPC and display-name save; no 
   expect(await page.evaluate(()=>window.__authCalls.filter(x=>x.method==='profile-update').map(x=>Object.keys(x.args)))).toEqual([['display_name']]);
   const columns=await page.evaluate(()=>window.__authCalls.filter(x=>x.method==='profile-select').map(x=>x.args));
   expect(columns.every(x=>!x.includes('user_id')&&!x.includes('email')&&!x.includes('*'))).toBe(true);
-  expect(await page.evaluate(()=>window.__authCalls.filter(x=>x.method==='from').map(x=>x.args))).not.toContain('applications');
+  expect(await page.evaluate(()=>window.__authCalls.filter(x=>x.method==='tracker-write'))).toEqual([]);
   await expect(page.locator('[data-action="acct-merge"]')).toBeDisabled();
   await page.evaluate(()=>{closeModal();ACTIONS['tr-name']();});
   await page.fill('[data-form="tr-name"] input[name="name"]','Tracker Owner');

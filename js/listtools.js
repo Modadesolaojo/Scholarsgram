@@ -364,6 +364,6 @@ Object.assign(ACTIONS, {
   'sel-img': () => exportListImages(),
   'li-all': () => (UI.liImgs || []).forEach(([src, name], i) => setTimeout(() => { const a = document.createElement('a'); a.href = src; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }, i * 400)),
   'sel-share': () => shareListModal(),
-  'sel-del': () => { const n = UI.sel.size; confirmModal({ title: `Delete ${n} application${n === 1 ? '' : 's'}?`, body: 'Their pipelines are removed too. Attached documents stay in Documents.', ok: 'Delete', danger: true },
-    () => { const ids = [...UI.sel]; ids.forEach(id => trApi.remove(id)); UI.sel = new Set(); toast(`Deleted ${ids.length}`, 'trash'); render(); }); }
+  'sel-del': () => { const n = UI.sel.size; confirmModal({ title: `Delete ${n} application${n === 1 ? '' : 's'}?`, body: 'Their pipelines are removed too. Attached documents stay in Documents.' + ([...UI.sel].some(trackerCloud.needsDelete) ? ' This will also remove their cloud copies.' : ''), ok: 'Delete', danger: true },
+    () => { const ids = [...UI.sel]; ids.forEach(id => trApi.remove(id,{cloudConfirmed:true})); UI.sel = new Set(); toast(`Deleted ${ids.length}`, 'trash'); render(); }); }
 });

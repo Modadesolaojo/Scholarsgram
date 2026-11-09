@@ -58,6 +58,7 @@ function seedApps() {
     a('MSc Sustainable Energy Systems', 'European universities', 'admission', 'submitted', 2, -2, { cohortId: 'msc-energy' })
   ];
   apps.forEach(app => {
+    app.demo = true;
     generatePipeline(app);
     const doneRatio = { planning: .05, preparing: .45, submitted: .8, awaiting: .85, interview: .85, offer: 1, rejected: .9 }[app.status] ?? 0;
     const pre = app.pipeline.filter(t => t.phase === 'pre' && t.required);
@@ -83,7 +84,7 @@ function trackerAppDefaults(a, fresh = false) {
 }
 function clearInvalidTrackerLinks(apps = S.apps) {
   const admissions = new Set(apps.filter(a => a.category === 'admission').map(a => a.id));
-  for (const a of apps) if (a.linkedId && (!['scholarship', 'grant'].includes(a.category) || a.linkedId === a.id || !admissions.has(a.linkedId))) a.linkedId = null;
+  for (const a of apps) if (a.linkedId && (!['scholarship', 'grant'].includes(a.category) || a.linkedId === a.id || (!admissions.has(a.linkedId) && !(typeof trackerCloud !== 'undefined' && trackerCloud.linkExists(a,a.linkedId))))) a.linkedId = null;
 }
 function migrateTrackerState(s) {
   for (const a of s.apps || []) trackerAppDefaults(a);
@@ -129,7 +130,7 @@ const trApi = {
     trackerAppDefaults(a, true); S.apps.unshift(a); clearInvalidTrackerLinks();
     UI.trSaveNotice = savedLinkNotice(a, null, now()); persist(); return a;
   },
-  remove(id) { S.apps = S.apps.filter(a => a.id !== id); clearInvalidTrackerLinks(); persist(); docsDetachApp(id); },
+  remove(id, { cloudConfirmed = false } = {}) { if (typeof trackerCloud !== 'undefined' && !trackerCloud.prepareDelete(id,cloudConfirmed)) return false; S.apps = S.apps.filter(a => a.id !== id); clearInvalidTrackerLinks(); persist(); docsDetachApp(id); },
   setStatus(id, status, message = 'Status: ' + ST[status].label) {
     const a = appById(id); if (!a || a.status === status) return;
     setPipelineApplicationStatus(a, status, message);
@@ -194,7 +195,7 @@ function renderTracker(r) {
   renderApps(r);
 }
 function renderApps(r) {
-  const all = S.apps, L = filteredApps(), t = S.tr;
+  const all = S.apps, L = filteredApps(), t = S.tr, sync = trackerCloud.summary();
   const due7 = all.filter(applicationDueSoon).length;
   const years = all.map(trackerYear); if (t.year !== 'all' && Number.isInteger(+t.year)) years.push(+t.year);
   const name = displayName();
@@ -202,7 +203,7 @@ function renderApps(r) {
   $('#main').innerHTML = trackerTabs(r) + greetHTML() + `
     <div class="page-head">
       <div class="grow"><h1 class="page-title">${name ? esc(name) + '\'s applications' : 'Your applications'}<button type="button" class="title-edit" data-action="tr-name" aria-label="Edit the name shown in your tracker">${I.edit}</button></h1>
-        <p class="page-sub">${all.length ? `${all.filter(isActive).length} active · ${all.length} total` : 'Track every application in one place.'} <span class="sync-chip ${signedIn() && S.cloud.lastMerge ? 'on' : ''}" style="margin-left:6px;vertical-align:1px">${signedIn() && S.cloud.lastMerge ? I.cloud + 'Synced' : I.device + 'This browser'}</span></p></div>
+        <p class="page-sub">${all.length ? `${all.filter(isActive).length} active · ${all.length} total` : 'Track every application in one place.'} <span class="sync-chip ${sync ? (sync.label === 'Synced' ? 'on' : '') : signedIn() && S.cloud.lastMerge ? 'on' : ''}" style="margin-left:6px;vertical-align:1px">${sync ? (sync.label === 'This browser' ? I.device : I.cloud) + sync.label : signedIn() && S.cloud.lastMerge ? I.cloud + 'Synced' : I.device + 'This browser'}</span></p></div>
       <div class="row"><button type="button" class="btn btn-ghost" data-action="imp-open">${I.upload}<span class="hide-xs">Import</span></button><button type="button" class="btn btn-primary" data-action="tr-add">${I.plus}Add application</button></div>
     </div>
     ${all.length ? `<div class="tiles">
@@ -242,7 +243,7 @@ function listHTML(L) {
     ${L.map(a => { const p = progress(a);
       const on = sel && sel.has(a.id);
       return `<div class="tr-row ${on ? 'picked' : ''}" ${sel ? `role="checkbox" tabindex="0" data-action="sel-pick" data-id="${a.id}" aria-checked="${!!on}" aria-label="Select ${esc(a.title)}"` : 'role="listitem"'} ${sel ? '' : `data-nav="#/tracker/app/${a.id}"`}>
-        <div class="tr-main">${sel ? `<span class="tr-check" aria-hidden="true">${on ? I.check : ''}</span>` : ''}<div class="tr-tx"><div class="tr-title">${esc(a.title)}</div><div class="sub">${esc(applicationMeta(a))}</div><div class="tr-org">${catTag(a.category)}${prioHTML(a.priority)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(a.org || 'No organisation')}</span></div></div></div>
+        <div class="tr-main">${sel ? `<span class="tr-check" aria-hidden="true">${on ? I.check : ''}</span>` : ''}<div class="tr-tx"><div class="tr-title">${esc(a.title)}</div><div class="sub">${esc(applicationMeta(a))}${typeof trackerCloud !== 'undefined' ? trackerCloud.badge(a.id) : ''}</div><div class="tr-org">${catTag(a.category)}${prioHTML(a.priority)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(a.org || 'No organisation')}</span></div></div></div>
         <div class="tr-c">${stSelect(a)}</div>
         <div class="tr-c">${dueHTML(a.deadline, a.status)}</div>
         <div class="tr-c tr-prog">${p.total ? `<div class="bar"><i style="width:${p.pct}%"></i></div>${p.pct}%` : '<span class="faint">—</span>'}</div>
@@ -256,7 +257,7 @@ function boardHTML(L) {
     return `<section class="col ${c}" data-drop="${k}" aria-label="${l}"><div class="col-head"><i></i>${l}<span class="n">${col.length}</span></div>
       ${col.length ? col.map(a => { const p = progress(a);
         return `<article class="bcard" draggable="true" data-drag="${a.id}" data-nav="#/tracker/app/${a.id}" tabindex="0" aria-label="${esc(a.title)}">
-          <div class="t">${esc(a.title)}</div><div class="o">${esc(a.org)}</div><div class="sub">${esc(applicationMeta(a))}</div>
+          <div class="t">${esc(a.title)}</div><div class="o">${esc(a.org)}</div><div class="sub">${esc(applicationMeta(a))}${trackerCloud.badge(a.id)}</div>
           <div class="r">${catTag(a.category)}${prioHTML(a.priority)}</div>
           <div class="r">${dueHTML(a.deadline, a.status)}${p.total ? `<span class="sub">${p.pct}%</span>` : ''}</div>
           ${p.total ? `<div class="bar"><i style="width:${p.pct}%"></i></div>` : ''}
@@ -276,7 +277,7 @@ function renderAppDetail(r) {
       <div class="row">${catTag(a.category)}${stSelect(a)}<span class="spacer"></span>
         <button type="button" class="btn btn-ghost btn-sm" data-action="tr-edit" data-id="${a.id}">${I.edit}Edit</button>
         <div class="more-menu"><button type="button" class="icon-btn" data-action="tr-rowmenu" data-id="${a.id}" aria-label="More">${I.dots}</button>${rowMenu(a)}</div></div>
-      <h2>${esc(a.title)}</h2><div class="sub" style="font-size:14px">${esc(a.org || 'No organisation')}${a.location ? ' · ' + esc(a.location) : ''}</div><div class="sub">${esc(applicationMeta(a))}</div>
+      <h2>${esc(a.title)}</h2><div class="sub" style="font-size:14px">${esc(a.org || 'No organisation')}${a.location ? ' · ' + esc(a.location) : ''}</div><div class="sub">${esc(applicationMeta(a))}${trackerCloud.badge(a.id)}</div>
       <div class="kv">
         <div><div class="k">Deadline</div><div class="v">${a.deadline ? dueHTML(a.deadline, a.status) : '<span class="faint">None</span>'}</div></div>
         <div><div class="k">Deadline date</div><div class="v">${a.deadline ? fmtDate(a.deadline) : '—'}</div></div>
@@ -413,8 +414,8 @@ Object.assign(ACTIONS, {
   'af-prio': a => { const g = a.closest('.seg'); g.querySelectorAll('button').forEach(b => { const on = b === a; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }); a.closest('form').priority.value = a.dataset.prio; },
   'tr-edit': a => { UI.menu = null; appForm(a.dataset.id); },
   'tr-delete': a => { UI.menu = null; const app = appById(a.dataset.id);
-    confirmModal({ title: 'Delete this application?', body: `<b>${esc(app.title)}</b> and its pipeline will be removed. Attached documents stay in Documents.`, ok: 'Delete', danger: true },
-      () => { trApi.remove(app.id); toast('Deleted', 'trash'); nav('#/tracker'); }); render(); },
+    confirmModal({ title: 'Delete this application?', body: `<b>${esc(app.title)}</b> and its pipeline will be removed. Attached documents stay in Documents.${trackerCloud.needsDelete(app.id) ? ' This will also remove its cloud copy.' : ''}`, ok: 'Delete', danger: true },
+      () => { trApi.remove(app.id,{cloudConfirmed:true}); toast('Deleted', 'trash'); nav('#/tracker'); }); render(); },
   'tr-rowmenu': (a, e) => { e.stopPropagation(); UI.menu = UI.menu === 'a-' + a.dataset.id ? null : 'a-' + a.dataset.id; render(); },
   'tr-datamenu': (a, e) => { e.stopPropagation(); UI.menu = UI.menu === 'tr-data' ? null : 'tr-data'; render(); },
   'tr-view': a => { S.tr.view = a.dataset.v; if (a.dataset.v !== 'list') UI.sel = null; persist(); render(); },
