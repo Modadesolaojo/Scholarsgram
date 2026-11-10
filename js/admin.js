@@ -95,7 +95,7 @@ const dayLabels = n => Array.from({ length: n }, (_, i) => new Date(now() - (n -
 const ADMIN_TABS = [['overview', 'Overview', 'chart'], ['tracking', 'What people track', 'target'], ['tracker', 'ApplyTracker', 'tracker'], ['hub', 'Hub review', 'hub'], ['cohorts', 'Cohorts', 'cohorts'], ['users', 'Users', 'users'], ['moderation', 'Moderation', 'shield'], ['feedback', 'Feedback', 'msg'], ['beta', 'Beta & Library', 'sparkle']];
 function adminLeft(r) {
   if (!isAdmin()) return navItem('#/tracker', 'back', 'Back to app', false);
-  const pend = S.hubSubs.filter(s => s.status === 'pending').length, open = S.reports.filter(x => x.status === 'open').length;
+  const pend = hubQueueSubs().filter(s => s.status === 'pending').length, open = S.reports.filter(x => x.status === 'open').length;
     const fbNew = (S.feedback || []).filter(f => f.status === 'new').length, libPend = S.library.filter(x => x.status === 'pending').length;
   const badge = { hub: pend, moderation: open, feedback: fbNew, beta: libPend };
   return ADMIN_TABS.map(([k, l, i]) => navItem('#/admin/' + k, i, l, r.v === k, badge[k] ? `<span class="count hot">${badge[k]}</span>` : '')).join('') +
@@ -109,12 +109,16 @@ function renderAdmin(r) {
   const m = $('#main');
   if (!signedIn()) { m.innerHTML = `<div class="card restricted"><div class="empty" style="padding:0"><div class="e">${I.lock}</div></div><h2 style="font-size:20px">Restricted</h2><p class="sub" style="font-size:14px">Sign in with an administrator account.</p><button type="button" class="btn btn-primary" data-action="account">Sign in</button></div>`; return; }
   if (!isAdmin()) { m.innerHTML = `<div class="card restricted"><div class="empty" style="padding:0"><div class="e">${I.shield}</div></div><h2 style="font-size:20px">You don't have access</h2><p class="sub" style="font-size:14px">This area is for ScholarsGram administrators. Knowing the address doesn't grant access.</p><a class="btn btn-ghost" href="#/tracker">Back to the app</a></div>`; return; }
-  const d = adminData(), tab = ADMIN_TABS.find(t => t[0] === r.v) ? r.v : 'overview';
+  const d = adminData(), tab = ADMIN_TABS.find(t => t[0] === r.v) ? r.v : (CONFIG.demo ? 'overview' : 'hub');
   const mt = `<div class="mtabs">${ADMIN_TABS.map(([k, l]) => mtab('#/admin/' + k, l, tab === k)).join('')}</div>`;
   const head = (t, s, extra = '') => `<div class="page-head"><div class="ptile">${I[ADMIN_TABS.find(x => x[0] === tab)[2]]}</div><div class="grow"><h1 class="page-title">${t}</h1><p class="page-sub">${s}</p></div>${extra}</div>`;
   const banner = `<div class="adm-banner">${I.lock}Aggregated, anonymised figures${CONFIG.demo ? ' · demo data' : ''}. No individual application contents are shown.</div>`;
   const win = UI.admWin || 7;
   let html = '';
+  if (!CONFIG.demo) {
+    if (tab !== 'hub') { m.innerHTML = mt + head(ADMIN_TABS.find(t => t[0] === tab)[1], 'Not connected yet.') + `<section class="card"><p class="sub" style="margin:0">This section is not connected yet. Hub review is the first admin area that is live.</p></section>`; return; }
+    hubCloud.loadQueue();
+  }
   if (tab === 'overview') {
     const w = d.signups.slice(-win), labels = dayLabels(30).slice(-win);
     const pend = S.hubSubs.filter(s => s.status === 'pending').length, open = S.reports.filter(x => x.status === 'open').length;
@@ -140,7 +144,7 @@ function renderAdmin(r) {
       <div class="two-col"><section class="card chart-card"><h3>By category</h3>${hbars(Object.entries(d.byCat).map(([k, v]) => [CATS[k].label, v, CATS[k].c]), 100)}</section>
         <section class="card chart-card"><h3>Current status values</h3>${hbars(STATUSES.map(([k, l, c]) => [l, d.byStatus[k], c]), 130)}</section></div>`;
   } else if (tab === 'hub') {
-    const pending = S.hubSubs.filter(s => s.status === 'pending'), approved = S.hubSubs.filter(s => s.status === 'approved'), published = S.hubSubs.filter(s => s.status === 'published');
+    const Q = hubQueueSubs(), pending = Q.filter(s => s.status === 'pending'), approved = Q.filter(s => s.status === 'approved'), published = Q.filter(s => s.status === 'published');
     const qItem = (s, mode) => { const F = s.fields, T = SUB_TYPES[s.type];
       return `<div class="q-item"><div class="row"><span class="tag ${T.c}">${I[T.icon]}${T.label}</span>${subBadge(s.status)}<span class="spacer"></span><span class="who">${esc(s.submitter)} · verified · ${ago(s.updatedAt)}</span></div>
         <div class="t" style="margin-top:8px">${esc(F.title)}</div>
@@ -150,7 +154,7 @@ function renderAdmin(r) {
             <div class="sub" style="margin-top:6px">Name shown: ${F.nameMode === 'first' ? 'first name (' + esc(F.firstName) + ')' : F.nameMode === 'anonymous' ? 'anonymous' : 'pseudonym'} · Consent to show ${F.consent ? 'given' : '<b style="color:var(--rose)">missing</b>'}</div></div></div>` : ''}
           ${F.sourceUrl || F.regUrl ? `<div class="row" style="margin-top:8px">${F.sourceUrl ? `<a class="link-btn" style="color:var(--brand)" href="${esc(F.sourceUrl)}" target="_blank" rel="noopener noreferrer">${I.link}${esc(host(F.sourceUrl))}</a>` : ''}${F.regUrl ? `<a class="link-btn" style="color:var(--brand)" href="${esc(F.regUrl)}" target="_blank" rel="noopener noreferrer">${I.ext}${esc(host(F.regUrl))}</a>` : ''}</div>` : '<div class="err" style="margin-top:6px">No source link provided</div>'}
           ${s.notes?.length ? `<div class="review-note"><b>Previous note</b>${esc(s.notes[s.notes.length - 1].text)}</div>` : ''}</div>
-        ${mode === 'published' ? `<div class="q-acts"><a class="btn btn-ghost btn-sm" href="#/hub/item/pub-${s.id}">${I.eye}View</a><button type="button" class="btn btn-ghost btn-sm" data-action="adm-sub" data-id="${s.id}" data-to="archived">${I.archive}Archive</button></div>`
+        ${mode === 'published' ? `<div class="q-acts"><a class="btn btn-ghost btn-sm" href="#/hub/item/${CONFIG.demo ? 'pub-' : ''}${s.id}">${I.eye}View</a><button type="button" class="btn btn-ghost btn-sm" data-action="adm-sub" data-id="${s.id}" data-to="archived">${I.archive}Archive</button></div>`
           : `<textarea class="field q-note" id="note-${s.id}" rows="2" maxlength="600" placeholder="Note to the submitter (required for changes or rejection)"></textarea>
           <div class="q-acts">${mode === 'pending' ? `<button type="button" class="btn btn-primary btn-sm" data-action="adm-sub" data-id="${s.id}" data-to="approved">${I.check}Approve</button>` : `<button type="button" class="btn btn-primary btn-sm" data-action="adm-sub" data-id="${s.id}" data-to="published">${I.send}Publish</button>`}
             ${mode === 'pending' ? `<button type="button" class="btn btn-ghost btn-sm" data-action="adm-sub" data-id="${s.id}" data-to="changes_requested">${I.edit}Request changes</button>` : ''}
@@ -197,10 +201,22 @@ Object.assign(ACTIONS, {
   'adm-win': a => { UI.admWin = +a.dataset.n; render(); },
   'adm-hubtab': a => { UI.admHub = a.dataset.t; render(); },
   'adm-modtab': a => { UI.admMod = a.dataset.t; render(); },
-  'adm-sub': a => {
+  'adm-sub': async a => {
     if (!isAdmin()) return;
-    const s = S.hubSubs.find(x => x.id === a.dataset.id), to = a.dataset.to, note = ($('#note-' + s.id)?.value || '').trim();
+    const s = S.hubSubs.find(x => x.id === a.dataset.id && (CONFIG.demo || x.adminView));
+    if (!s) return;
+    const to = a.dataset.to, note = ($('#note-' + s.id)?.value || '').trim();
     if (['changes_requested', 'rejected'].includes(to) && note.length < 5) { toast('Add a short note for the submitter', 'alert'); $('#note-' + s.id)?.focus(); return; }
+    if (!CONFIG.demo) {   // the server checks is_admin() and the allowed transitions
+      try {
+        logReview(s, to, note);
+        const r = await hubCloud.rpc('admin_hub_decide', { p_id: s.id, p_to: to, p_note: note || null });
+        hubCloud.put(hubCloud.sub(r, { owner: 'admin', adminView: true, submitter: s.submitter, alias: s.alias }));
+        hubCloud.loadQueue(true); hubCloud.loadItems(true);
+        toast({ approved: 'Approved. Publish when ready.', published: 'Published to the Hub', changes_requested: 'Changes requested', rejected: 'Rejected', archived: 'Archived' }[to], 'check'); render();
+      } catch (e) { S.hubLog.shift(); toast(hubMsg(e), 'alert'); }
+      return;
+    }
     logReview(s, to, note);
     if (note) s.notes.push({ at: now(), by: 'Reviewer', status: to, text: note });
     s.history.push({ at: now(), from: s.status, to, by: 'Admin' }); s.status = to; s.updatedAt = now();

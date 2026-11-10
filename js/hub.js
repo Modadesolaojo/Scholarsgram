@@ -24,6 +24,79 @@ function HUB_KIND(it) {
 }
 const hubPublished = () => S.hubItems.filter(it => it.status === 'published' && !(it.type === 'event' && it.eventAt && it.eventAt < now() - 90 * MIN && !it.keep));
 
+/* ---------- Supabase data layer (production only; demo keeps its local seeds) ----------
+   Published items come from hub_list (public). A signed-in member's own submissions come from
+   hub_my_submissions and are never written to localStorage. Reviewers load admin_hub_queue.
+   Drafts stay in this browser until the member submits, then go up with hub_save_draft + hub_submit. */
+const HUB_LIVE_KEYS = new Set(['hub-submit', 'hub-withdraw', 'adm-sub', 'adm-hubtab']);
+const hubMsg = e => (e && e.message) || 'Something went wrong. Please try again.';
+const hubQueueSubs = () => CONFIG.demo ? S.hubSubs : S.hubSubs.filter(s => s.adminView);
+const hubCloud = {
+  items: { at: 0, busy: false, sig: '' }, mine: { at: 0, busy: false, sig: '' }, queue: { at: 0, busy: false, sig: '' },
+  client() { return !CONFIG.demo && typeof authAvailable === 'function' && authAvailable() ? AUTH_SERVICE.client : null; },
+  async rpc(name, args) {
+    const c = hubCloud.client(); if (!c) throw new Error(SHARED_UNAVAILABLE);
+    const { data, error } = await c.rpc(name, args || {});
+    // Only messages we raise ourselves in SQL (P0001) are shown; anything else stays generic.
+    if (error) throw new Error(error.code === 'P0001' ? error.message : 'Something went wrong. Please try again.');
+    return data;
+  },
+  sub(row, extra) { return { ...row, cloud: true, uid: AUTH_SERVICE.user?.id || null, owner: 'me', submitter: row.submitter || 'You', ...extra }; },
+  put(sub) {
+    const i = S.hubSubs.findIndex(s => s.id === sub.id && !!s.adminView === !!sub.adminView);
+    if (i < 0) S.hubSubs.unshift(sub); else S.hubSubs[i] = sub;
+  },
+  async load(slot, fetchRows, apply, force) {
+    const st = hubCloud[slot];
+    if (!hubCloud.client() || st.busy || (!force && Date.now() - st.at < 30000)) return;
+    st.busy = true; st.at = Date.now();   // failures back off for 30 s too, so a bad connection cannot loop
+    const rev = AUTH_SERVICE.revision; let changed = false;
+    try {
+      const rows = await fetchRows(), sig = JSON.stringify(rows);
+      if (rev === AUTH_SERVICE.revision && sig !== st.sig) { st.sig = sig; apply(Array.isArray(rows) ? rows : []); changed = true; }
+    } catch { /* keep what is on screen and retry after the back-off */ }
+    st.busy = false;
+    if (changed) render();
+  },
+  loadItems(force) { return hubCloud.load('items', () => hubCloud.rpc('hub_list', { p_limit: 200 }), rows => { S.hubItems = rows; }, force); },
+  loadMine(force) {
+    if (!AUTH_SERVICE.user || !S.account) { hubCloud.mine.sig = ''; hubCloud.mine.at = 0; return; }
+    return hubCloud.load('mine', () => hubCloud.rpc('hub_my_submissions'),
+      rows => { S.hubSubs = [...rows.map(r => hubCloud.sub(r)), ...S.hubSubs.filter(s => !s.cloud || s.adminView)]; }, force);
+  },
+  loadQueue(force) {
+    if (!isAdmin()) return;
+    return hubCloud.load('queue', async () => (await Promise.all(['pending', 'approved', 'published'].map(p_status => hubCloud.rpc('admin_hub_queue', { p_status })))).flat(),
+      rows => { S.hubSubs = [...S.hubSubs.filter(s => !s.adminView), ...rows.map(r => hubCloud.sub(r, { owner: 'admin', adminView: true }))]; }, force);
+  },
+  async save(d) {   // a draft that already lives on the server
+    const { photo, ...fields } = d.fields;
+    const sub = hubCloud.sub(await hubCloud.rpc('hub_save_draft', { p_id: d.id, p_type: d.type, p_fields: fields }));
+    hubCloud.put(sub); return sub;
+  },
+  async submit(d) {
+    const cloudDraft = !!d.cloud, { photo, ...fields } = d.fields;
+    const saved = await hubCloud.rpc('hub_save_draft', { p_id: cloudDraft ? d.id : null, p_type: d.type, p_fields: fields });
+    let sub;
+    try { sub = await hubCloud.rpc('hub_submit', { p_id: saved.id }); }
+    catch (e) {   // do not leave a stray server draft behind when a local draft failed to submit
+      if (cloudDraft) hubCloud.put(hubCloud.sub(saved)); else { try { await hubCloud.rpc('hub_delete_draft', { p_id: saved.id }); } catch {} }
+      throw e;
+    }
+    if (!cloudDraft) S.hubSubs = S.hubSubs.filter(s => s.id !== d.id);
+    hubCloud.put(hubCloud.sub(sub)); hubCloud.mine.sig = ''; persist();
+  }
+};
+function hubGate() {
+  if (CONFIG.demo) return canWriteShared();
+  if (!hubCloud.client()) return { ok: false, why: 'unavailable', msg: SHARED_UNAVAILABLE };
+  const u = AUTH_SERVICE.user;
+  if (!u || !S.account) return { ok: false, why: 'signin', msg: 'Sign in to continue.' };
+  if (!u.email_confirmed_at) return { ok: false, why: 'verify', msg: 'Verify your email first.' };
+  if (!S.account.eligible) return { ok: false, why: 'eligible', msg: 'Confirm you are 18 or older and accept the Community Guidelines first.' };
+  return { ok: true };
+}
+
 /* ---------- seed ---------- */
 function seedHubItems() {
   if (!CONFIG.demo) return [];
@@ -68,7 +141,8 @@ function publishSub(sub) {
 }
 
 /* ---------- shell parts ---------- */
-const mySubs = () => S.hubSubs.filter(s => S.account ? s.owner === S.account.id || (s.owner === 'guest' && s.status === 'draft') : s.owner === 'guest');
+const mySubs = () => S.hubSubs.filter(s => s.adminView ? false : s.cloud ? !!S.account && s.uid === (AUTH_SERVICE.user?.id || null)
+  : S.account ? s.owner === S.account.id || (s.owner === 'guest' && s.status === 'draft') : s.owner === 'guest');
 function hubLeft(r) {
   const mine = mySubs(), attn = mine.filter(s => s.status === 'changes_requested').length;
   return navItem('#/hub', 'hub', 'Browse', r.v === 'browse' || r.v === 'item') +
@@ -92,6 +166,10 @@ const hubItemHTML = it => { const k = HUB_KIND(it), o = it.opp && S.opps && opp(
 /* ---------- views ---------- */
 function renderHub(r) {
   const m = $('#main');
+  if (!CONFIG.demo) {   // background refresh; the form view is never re-rendered underneath someone typing
+    if (r.v !== 'submit') { hubCloud.loadItems(); hubCloud.loadMine(); }
+    else if (r.q.get('edit') && !S.hubSubs.some(s => s.id === r.q.get('edit'))) hubCloud.loadMine();
+  }
   if (r.v === 'item') return renderHubItem(r);
   if (r.v === 'submit') return renderHubSubmit(r);
   if (r.v === 'mine') return renderHubMine(r);
@@ -134,6 +212,7 @@ function hcard(it) {
 }
 function renderHubItem(r) {
   const it = S.hubItems.find(x => x.id === r.id), m = $('#main');
+  if (!it && !CONFIG.demo && hubCloud.client() && (hubCloud.items.busy || !hubCloud.items.at)) { m.innerHTML = hubTabs(r) + emptyBox('ghost', 'Loading…'); return; }
   if (!it || it.status !== 'published') { m.innerHTML = hubTabs(r) + emptyBox('ghost', 'This item is not published or no longer available.<br><br><a href="#/hub">Back to the Hub</a>'); return; }
   if (it.type === 'story') { m.innerHTML = hubTabs(r) + storyDetail(it); return; }
   const k = HUB_KIND(it), o = it.opp && S.opps && opp(it.opp), track = S.apps.find(a => a.hubId === it.id);
@@ -205,7 +284,7 @@ function renderHubSubmit(r) {
   const err = k => E[k] ? `<div class="err" style="margin-top:4px">${esc(E[k])}</div>` : '';
   const fld = (k, label, input, opt = false, full = false) => `<div class="${full ? 'full' : ''}"><label class="lbl" for="hf-${k}">${label}${opt ? ' <span class="opt">optional</span>' : ''}</label>${input}${err(k)}</div>`;
   const inp = (k, ph = '', type = 'text', max = 160) => `<input id="hf-${k}" class="field ${E[k] ? 'bad' : ''}" name="${k}" type="${type}" maxlength="${max}" value="${esc(F[k] || '')}" placeholder="${ph}">`;
-  const gate = canWriteShared();
+  const gate = hubGate();
   const head = `<div class="page-head"><div class="ptile">${I.plus}</div><div class="grow"><h1 class="page-title">${sub.id && sub.status && sub.status !== 'draft' ? 'Edit and resubmit' : 'Submit to the Hub'}</h1>
     <p class="page-sub">A reviewer checks every submission before it's published.</p></div></div>
     <div class="steps"><b style="${UI.hubPreview ? 'color:var(--faint);font-weight:500' : ''}">1 Details</b><i></i><b style="${UI.hubPreview ? '' : 'color:var(--faint);font-weight:500'}">2 Preview and submit</b></div>`;
@@ -293,14 +372,36 @@ Object.assign(ACTIONS, {
     if (Object.keys(UI.hubErr).length) { render(); toast('Fix the highlighted fields', 'alert'); $('.field.bad')?.focus(); return; }
     UI.hubPreview = true; render(); window.scrollTo({ top: 0 }); },
   'hub-edit-back': () => { UI.hubPreview = false; UI.hubKeep = true; render(); },
-  'hub-draft': () => { const rec = saveHubDraft(null); UI.hubKeep = true; toast(S.account ? 'Draft saved' : 'Draft saved in this browser', 'save'); if (!location.hash.includes('edit=')) { location.hash = '#/hub/submit?edit=' + rec.id; } else render(); },
-  'hub-submit': () => {
-    const g = canWriteShared(); if (!g.ok) { toast(g.msg, 'lock'); openAccount(g.why === 'signin' ? 'login' : 'account'); return; }
+  'hub-draft': async () => {
+    if (!CONFIG.demo && UI.hubDraft?.cloud && hubCloud.client()) {   // a draft that already lives on the server
+      readHubForm();
+      try { await hubCloud.save(UI.hubDraft); UI.hubKeep = true; toast('Draft saved', 'save'); render(); }
+      catch (e) { toast(hubMsg(e), 'alert'); }
+      return;
+    }
+    const rec = saveHubDraft(null); UI.hubKeep = true; toast(S.account ? 'Draft saved' : 'Draft saved in this browser', 'save'); if (!location.hash.includes('edit=')) { location.hash = '#/hub/submit?edit=' + rec.id; } else render(); },
+  'hub-submit': async () => {
+    const g = hubGate(); if (!g.ok) { toast(g.msg, 'lock'); openAccount(g.why === 'signin' ? 'login' : 'account'); return; }
     const errs = validateSub(UI.hubDraft); if (Object.keys(errs).length) { UI.hubErr = errs; UI.hubPreview = false; UI.hubKeep = true; render(); return; }
+    if (!CONFIG.demo) {
+      if (UI.hubSending) return; UI.hubSending = true;   // one submit at a time (double taps, slow networks)
+      try { await hubCloud.submit(UI.hubDraft); }
+      catch (e) { UI.hubSending = false; toast(hubMsg(e), 'alert'); return; }
+      UI.hubSending = false; UI.hubDraft = null; toast('Submitted for review', 'send'); nav('#/hub/mine'); return;
+    }
     saveHubDraft('pending'); UI.hubDraft = null; toast('Submitted for review', 'send'); nav('#/hub/mine');
   },
-  'hub-withdraw': a => { const s = S.hubSubs.find(x => x.id === a.dataset.id); s.history.push({ at: now(), from: s.status, to: 'draft', by: 'Submitter' }); s.status = 'draft'; s.updatedAt = now(); persist(); toast('Withdrawn to draft', 'undo'); render(); },
-  'hub-del': a => confirmModal({ title: 'Delete this draft?', body: 'This can\'t be undone.', ok: 'Delete', danger: true }, () => { S.hubSubs = S.hubSubs.filter(x => x.id !== a.dataset.id); persist(); toast('Draft deleted', 'trash'); render(); }),
+  'hub-withdraw': async a => {
+    if (!CONFIG.demo) {
+      try { hubCloud.put(hubCloud.sub(await hubCloud.rpc('hub_withdraw', { p_id: a.dataset.id }))); toast('Withdrawn to draft', 'undo'); render(); }
+      catch (e) { toast(hubMsg(e), 'alert'); }
+      return;
+    }
+    const s = S.hubSubs.find(x => x.id === a.dataset.id); s.history.push({ at: now(), from: s.status, to: 'draft', by: 'Submitter' }); s.status = 'draft'; s.updatedAt = now(); persist(); toast('Withdrawn to draft', 'undo'); render(); },
+  'hub-del': a => confirmModal({ title: 'Delete this draft?', body: 'This can\'t be undone.', ok: 'Delete', danger: true }, async () => {
+    const s = S.hubSubs.find(x => x.id === a.dataset.id);
+    if (s?.cloud) { try { await hubCloud.rpc('hub_delete_draft', { p_id: s.id }); } catch (e) { toast(hubMsg(e), 'alert'); return; } }
+    S.hubSubs = S.hubSubs.filter(x => x.id !== a.dataset.id); persist(); toast('Draft deleted', 'trash'); render(); }),
   'hub-track': (a, e) => { e.stopPropagation(); const [app] = importHubItems([a.dataset.id]); toast('Added to your tracker', 'tracker'); if (route().v === 'item') nav('#/tracker/app/' + app.id); else render(); }
 });
 Object.assign(CHANGES, {

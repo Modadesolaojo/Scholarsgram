@@ -1,5 +1,5 @@
 -- =====================================================================
--- RLS CHECKS for stages 1, 2 and 3. Run in the Supabase SQL editor on the TEST project.
+-- RLS CHECKS for stages 1 to 4. Run in the Supabase SQL editor on the TEST project.
 -- Before running: sign up TWO real test accounts through the app preview, then
 -- replace USER_A_UUID and USER_B_UUID below (Authentication -> Users -> copy the "User UID").
 -- Everything runs inside a transaction and is rolled back at the end.
@@ -181,6 +181,59 @@ do $$ begin
     if sqlerrm like 'FAIL:%' then raise; end if;
     raise notice 'PASS: anon blocked from identity functions';
   end;
+end $$;
+
+-- =====================================================================
+-- STAGE 4: Hub. Needs stage 4 applied. USER_A is made an admin inside this transaction only.
+-- =====================================================================
+reset role;
+update public.profiles set role = 'admin' where user_id = 'USER_A_UUID'::uuid;
+
+-- 12. B saves a draft and submits it; clients have no direct table access
+select pg_temp.act_as('USER_B_UUID');
+do $$
+declare d jsonb; v_id uuid;
+begin
+  d := public.hub_save_draft(null, 'event', jsonb_build_object('title','QA Stage4 event','org','QA Org',
+    'description', repeat('A proper description. ', 6), 'location','Lagos','eventAt','2099-01-01T10:00:00Z',
+    'regUrl','https://example.com/r','sourceUrl','https://example.com/s'));
+  v_id := (d->>'id')::uuid;
+  perform public.hub_submit(v_id);
+  begin perform 1 from public.hub_submissions limit 1; raise exception 'FAIL: hub_submissions readable';
+  exception when others then if sqlerrm like 'FAIL:%' then raise; end if; raise notice 'PASS: hub tables not directly readable'; end;
+  if (select count(*) from public.hub_list(null,null,null,50,0)) is null then null; end if;
+  if jsonb_array_length(public.hub_list(null,null,null,50,0)) <> 0 then raise exception 'FAIL: unpublished item listed'; end if;
+  raise notice 'PASS: B submitted; pending items are not public';
+end $$;
+
+-- 13. A (member rights only) cannot decide; only admins can, and only valid transitions
+-- (B is not an admin)
+select pg_temp.act_as('USER_B_UUID');
+do $$ begin
+  begin perform public.admin_hub_queue('pending'); raise exception 'FAIL: member read admin queue';
+  exception when others then if sqlerrm like 'FAIL:%' then raise; end if; raise notice 'PASS: member blocked from admin_hub_queue'; end;
+end $$;
+reset role;
+select pg_temp.act_as('USER_A_UUID');
+do $$
+declare q jsonb; v_id uuid;
+begin
+  q := public.admin_hub_queue('pending'); v_id := (q->0->>'id')::uuid;
+  begin perform public.admin_hub_decide(v_id, 'published', null); raise exception 'FAIL: pending jumped to published';
+  exception when others then if sqlerrm like 'FAIL:%' then raise; end if; raise notice 'PASS: pending cannot skip approval'; end;
+  perform public.admin_hub_decide(v_id, 'approved', null);
+  perform public.admin_hub_decide(v_id, 'published', null);
+  if jsonb_array_length(public.hub_list(null,null,null,50,0)) <> 1 then raise exception 'FAIL: published item not listed'; end if;
+  raise notice 'PASS: admin approve then publish; item is public';
+end $$;
+
+-- 14. Signed-out visitors can browse published items but not submit
+reset role;
+set local role anon;
+do $$ begin
+  perform public.hub_list(null,null,null,10,0);
+  begin perform public.hub_save_draft(null,'event','{}'::jsonb); raise exception 'FAIL: anon saved a draft';
+  exception when others then if sqlerrm like 'FAIL:%' then raise; end if; raise notice 'PASS: anon can browse, cannot submit'; end;
 end $$;
 
 rollback;   -- nothing above is kept
