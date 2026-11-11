@@ -255,7 +255,7 @@ function productionState(s) {
 }
 function stateToPersist() {
   if (CONFIG.demo) return S;
-  return { ...S, ...preservedRemote, ...(typeof trackerCloud !== 'undefined' ? trackerCloud.storage() : {}), hubSubs: [...preservedSubs, ...S.hubSubs] };
+  return { ...S, ...preservedRemote, ...(typeof trackerCloud !== 'undefined' ? trackerCloud.storage() : {}), hubSubs: [...preservedSubs, ...S.hubSubs.filter(x => !x.cloud)] };
 }
 const persist = (immediate = false) => { if (typeof trackerCloud !== 'undefined') trackerCloud.capture(); clearTimeout(saveT); const save = () => { try { localStorage.setItem(STORE, JSON.stringify(stateToPersist())); } catch { console.warn('Save failed'); } }; if (immediate === true) save(); else saveT = setTimeout(save, 120); };
 function freshState() {
@@ -373,7 +373,7 @@ function returnToPublicLanding() {
 
 /* ---------- auth helpers ---------- */
 const signedIn = () => CONFIG.demo ? !!S.account : (typeof AUTH_SERVICE !== 'undefined' && authVerified());
-const isAdmin = () => CONFIG.demo && signedIn() && S.account?.role === 'admin';
+const isAdmin = () => signedIn() && S.account?.role === 'admin';   // UI only; every admin_* RPC checks is_admin() on the server
 const displayName = () => S.account?.name || S.guestName || '';
 /* Shared/public writes need: signed in + verified + eligible (server re-checks). */
 function canWriteShared() {
