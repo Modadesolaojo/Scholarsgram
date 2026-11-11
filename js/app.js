@@ -107,7 +107,7 @@ function guardUnavailableServices() {
     || ['hub-submit', 'hub-withdraw', 'story-feature', 'sk-share', 'sl-share', 'sel-share', 'sv-feedback'].includes(k);
   for (const registry of [ACTIONS, FORMS, CHANGES, INPUTS]) {
     for (const k of Object.keys(registry)) {
-      if (needsService(k) && !['acct-mode', 'acct-signout'].includes(k) && !(authAvailable() && AUTH_ACCOUNT_KEYS.has(k)) && !(HUB_LIVE_KEYS.has(k) && hubCloud.client())) registry[k] = unavailable;
+      if (needsService(k) && !['acct-mode', 'acct-signout'].includes(k) && !(authAvailable() && AUTH_ACCOUNT_KEYS.has(k)) && !(HUB_LIVE_KEYS.has(k) && hubCloud.client()) && !(COHORT_LIVE_KEYS.has(k) && cohortCloud.live())) registry[k] = unavailable;
     }
   }
   // Direct data-layer invocation cannot produce a fake acknowledgement either.
@@ -115,13 +115,14 @@ function guardUnavailableServices() {
   Object.keys(api).forEach(k => { api[k] = reject; });
   for (const k of ['start', 'send', 'edit', 'unsend', 'react', 'markRead', 'accept',
     'decline', 'block', 'unblock', 'mute', 'remove', 'report']) dm[k] = reject;
+  if (cohortCloud.live()) cohortCloud.install();   // Cohorts: server-backed handlers replace the blocked ones
 }
 /* boot: resolve the SDK session before the first root routing decision. */
 loadState();
 authBoot().then(() => {
   guardUnavailableServices();
   render();
-  if (!CONFIG.demo) hubCloud.loadItems(true);
+  if (!CONFIG.demo) { hubCloud.loadItems(true); cohortCloud.load(true); }
   finishSplash();
   if (AUTH_SERVICE.recovery && authVerified()) openAccount('reset');
   if (CONFIG.demo) setInterval(cohortTick, 15000);

@@ -43,8 +43,8 @@ create table if not exists public.community_posts (
   cohort_id     uuid not null references public.cohorts(id) on delete cascade,
   profile_id    uuid not null references public.community_profiles(id) on delete cascade,
   kind          text not null check (kind in ('Question','Advice','Debrief','Resource','Win','Vent','Progress','List')),
-  title         text not null check (char_length(title) between 3 and 140),
-  body          text not null check (char_length(body) between 1 and 4000),
+  title         text not null check (char_length(title) between 3 and 200),
+  body          text not null check (char_length(body) between 1 and 5000),
   stage_at_post smallint not null check (stage_at_post between 0 and 4),
   is_anonymous  boolean not null default false,
   chart         jsonb,        -- Progress only: [[category,status],...]
