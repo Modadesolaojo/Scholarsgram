@@ -71,4 +71,4 @@ function trackerSdk(){
   return client;
  };
 }
-module.exports={trackerServer,mockTracker};
+module.exports={trackerServer,mockTracker,trackerSdk};

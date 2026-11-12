@@ -2,7 +2,7 @@
 const trackerCloud = (() => {
   const appColumns = 'id,local_id,title,org,category,status,priority,deadline,location,url,notes,hub_item_id,cohort_id,import_batch,created_at,updated_at,cycle_year,attempt,status_history,linked_application_id,tracker_write_pending,revision';
   const taskColumns = 'id,application_id,local_id,title,group_name,status,due,effort,importance,notes,external,dep_type,url,generated,required,phase,completed_at,position,created_at,updated_at,task_key';
-  let locals = null, owner = null, epoch = 0, controller = new AbortController(), timer, working = false, quiet = false, ready = false, failed = false, retries = 0;
+  let locals = null, owner = null, offlineOwner = false, epoch = 0, controller = new AbortController(), timer, working = false, quiet = false, ready = false, failed = false, retries = 0;
   const allowed = () => !CONFIG.demo && authAvailable() && authVerified() && !!AUTH_SERVICE.user.email_confirmed_at;
   const state = () => S.trackerCloud || (S.trackerCloud = { version: 1, accounts: {} });
   const account = () => owner ? state().accounts[owner] : null;
@@ -68,16 +68,19 @@ const trackerCloud = (() => {
     const ac = account(), ids = new Set(locals.map(a => a.id));
     S.apps = [...locals, ...Object.values(ac?.cache || {}).filter(a => !ids.has(a.id) && !ac.meta[a.id]?.deleted)];
   }
-  function mark(a, meta, initial = false) {
+  function localHash(a) {
+    try { return fingerprint(a); } catch { return JSON.stringify(a); }
+  }
+  function mark(a, meta) {
     if (meta.blockedLink && a.linkedId !== meta.blockedLink) meta.blockedLink = null;
-    let hash;
-    try { hash = fingerprint(a); } catch { hash = JSON.stringify(a); }
-    if (hash === meta.ackHash || hash === meta.pendingHash) return;
+    const hash = localHash(a);
+    if (hash === meta.pendingHash || (!meta.pending && hash === meta.ackHash)) return;
     meta.pendingHash = hash;
     meta.pending = true; meta.error = null; meta.validationError = null;
   }
   function capture() {
-    if (!locals || quiet) return;
+    if (!locals || quiet) return false;
+    let queued = false;
     const ac = account(), visible = new Map(S.apps.map(a => [a.id,a]));
     locals = locals.filter(a => visible.has(a.id)).map(a => visible.get(a.id));
     const localIds = new Set(locals.map(a => a.id));
@@ -85,16 +88,33 @@ const trackerCloud = (() => {
       const meta = ac?.meta[a.id];
       if (meta && !meta.local) ac.cache[a.id] = a;
       else if (!localIds.has(a.id)) { locals.push(a); localIds.add(a.id); }
-      if (meta?.approved && !meta.deleted && !sample(a)) mark(a,meta);
+      if (meta?.approved && !meta.deleted && !meta.conflict && !sample(a)) {
+        mark(a,meta);
+        if (meta.pending && meta.local) ac.cache[a.id] = clone(a);
+        queued ||= !!meta.pending;
+      }
     }
     // Restore/import never silently deletes account copies. Only confirmed tombstones do.
     compose();
-    if (allowed() && owner && Object.values(ac.meta).some(m => m.pending || m.deleted)) schedule();
+    queued ||= Object.values(ac?.meta || {}).some(m => m.deleted);
+    if (allowed() && queued) schedule();
+    if (queued) paintStatus();
+    return queued;
   }
   function storage() {
     return locals ? { apps: locals } : {};
   }
+  function paintStatus() {
+    const chip = $('[data-tracker-sync-status]');
+    if (!chip) return;
+    const { label } = summary();
+    if (chip.textContent.trim() !== label) {
+      chip.innerHTML = (label === 'Saved on this device' ? I.device : I.cloud) + label;
+      chip.classList.toggle('on', label === 'Synced');
+    }
+  }
   function paint() {
+    paintStatus();
     if (!S || !AUTH_SERVICE.ready) return;
     const r = route();
     if (r.p === 'tracker' && !modalOpen() && !document.activeElement?.matches('input,textarea,select')) render();
@@ -150,28 +170,76 @@ const trackerCloud = (() => {
     for (const [id,meta] of Object.entries(ac.meta)) if (!found.has(id) && meta.dbId && !meta.pending && !meta.deleted) {
       // Remote deletion never silently resurrects; preserve the device copy for an explicit re-merge.
       meta.approved = false; meta.dbId = null;
-      if (!meta.local) meta.error = 'Not synced yet';
+      if (!meta.local) { delete ac.cache[id]; delete ac.meta[id]; }
     }
     ready = true; failed = false; compose(); quiet = false; persist(true); paint();
   }
   function invalidate(nextId = null) {
     if (nextId === owner) return;
+    const otherAccount = nextId && S.trackerCloud?.lastOwner && S.trackerCloud.lastOwner !== nextId;
     capture(); ++epoch; controller.abort(); controller = new AbortController(); clearTimeout(timer); working = false; ready = false; failed = false;
-    owner = null; if (locals) S.apps = locals;
+    owner = null; offlineOwner = false; if (locals) S.apps = locals;
+    if (otherAccount) { delete S.trackerCloud.lastOwner; persist(true); }
+  }
+  function protectLocalChanges() {
+    const ac = account();
+    if (!ac) return;
+    for (const a of locals) {
+      const meta = ac.meta[a.id];
+      const expected = meta?.pendingHash || meta?.ackHash;
+      if (meta?.approved && !meta.deleted && expected && localHash(a) !== expected) {
+        // The shared device copy was edited outside this account workspace.
+        meta.conflict = true;
+        meta.conflictLocal = clone(a);
+      }
+    }
+  }
+  function restoreOffline(unreachable = false) {
+    const next = S.trackerCloud?.lastOwner;
+    if (CONFIG.demo || (!unreachable && navigator.onLine !== false) || !next || !state().accounts[next]) return;
+    if (!locals) locals = S.apps;
+    owner = next;
+    offlineOwner = true;
+    protectLocalChanges();
+    compose();
+    capture();
+  }
+  function hideAccount() {
+    invalidate();
+    if (S.trackerCloud) delete S.trackerCloud.lastOwner;
+    if (locals) persist(true);
   }
   function sessionChanged() {
     const next = allowed() ? AUTH_SERVICE.user.id : null;
-    if (next === owner) return;
-    invalidate(next); if (!next) { if (locals) persist(true); return; }
+    if (!next && offlineOwner) return;
+    if (next === owner && !offlineOwner) return;
+    invalidate(next);
+    if (!next) { hideAccount(); return; }
     if (!locals) locals = S.apps;
-    owner = next; const accounts = state().accounts;
-    accounts[owner] ||= { meta: {}, cache: {} };
-    compose(); capture(); const serial = epoch;
-    pull(serial).then(() => { for (const [id,meta] of Object.entries(account()?.meta || {})) if (meta.conflict) conflictToast(id); schedule(); }).catch(() => { if (serial !== epoch) return; quiet = false; failed = true; persist(true); paint(); schedule(); });
+    owner = next;
+    offlineOwner = false;
+    state().lastOwner = next;
+    state().accounts[next] ||= { meta: {}, cache: {} };
+    protectLocalChanges();
+    compose();
+    persist(true);
+    const serial = epoch;
+    flush(true).then(() => {
+      if (serial !== epoch) return;
+      for (const [id,meta] of Object.entries(account().meta)) if (meta.conflict) conflictToast(id);
+    });
+  }
+  function enrollNew(a) {
+    const ac = account();
+    if (!ac?.syncNew || (!allowed() && !offlineOwner) || sample(a)) return;
+    // Only the new-application form calls this. Restores and imports require review.
+    const meta = ac.meta[a.id] ||= { approved: true, local: true };
+    mark(a, meta);
+    persist(true);
   }
   function schedule(delay = 1500) {
     clearTimeout(timer);
-    if (!owner || !allowed() || working) return;
+    if (!owner || !allowed() || working || navigator.onLine === false) return;
     timer = setTimeout(() => flush(),delay);
   }
   function conflictToast(id) {
@@ -193,6 +261,22 @@ const trackerCloud = (() => {
     const serial=epoch;
     try {
       const meta=await latestConflict(id,serial); check(serial);
+      if (meta.deleted && meta.conflictIncomplete) {
+        confirmModal({
+          title: 'Remove the incomplete account copy?',
+          body: 'The application was deleted on this device, but an interrupted upload left a partial copy in the account.',
+          ok: 'Remove account copy',
+          danger: true
+        }, () => {
+          if (serial !== epoch || !allowed()) return;
+          meta.revision = meta.conflictRevision;
+          delete meta.conflict;
+          meta.error = null;
+          persist(true);
+          flush();
+        });
+        return;
+      }
       if(meta.conflictIncomplete) {toast('The account copy is still transferring. Your local change is kept. Not synced yet.','alert');return;}
       confirmModal({title:'Use the account copy?',body:'Your local change will stay in recovery data on this device. Cancel keeps it pending. To keep your local version instead, select it in Review and merge records.',ok:'Use account copy'},()=>{
         if(serial!==epoch||!allowed())return;
@@ -224,6 +308,7 @@ const trackerCloud = (() => {
       meta.transfer={hash,tasks,linkedId:target?a.linkedId:null};
       quiet=true;persist(true);quiet=false;
     }
+    if (meta.deleted) return;
     const transfer=meta.transfer;
     const result=await request(AUTH_SERVICE.client.rpc('tracker_replace_tasks',{
       p_application_id:meta.dbId,p_expected_revision:meta.revision,p_tasks:transfer.tasks
@@ -231,19 +316,33 @@ const trackerCloud = (() => {
     if(!Number.isInteger(result?.revision))throw new Error('Invalid account revision.');
     meta.revision=result.revision;delete meta.transfer;
     if (fingerprint(a) === transfer.hash) {
-      meta.pending = false; meta.ackHash = transfer.hash; meta.pendingHash = null; meta.error = null;
+      meta.pending = false; meta.ackHash = transfer.hash; meta.pendingHash = null; meta.error = null; delete meta.pendingCopy;
       meta.cloudHash = fingerprint({...a,linkedId:transfer.linkedId});
       a.updatedAt = millis(result.updated_at); ac.cache[a.id] = clone(a);
     } else mark(a,meta);
   }
-  async function flush() {
+  async function flush(download = false) {
     if (working || !owner || !allowed()) return;
     const serial = epoch, ac = account(); working = true;
     try {
-      if (navigator.onLine === false) throw new Error('Not synced yet');
-      if (!ready || ac.waiting) await pull(serial);
+      if (navigator.onLine === false) return;
+      if (download || !ready || ac.waiting) await pull(serial);
       for (const [id,meta] of Object.entries(ac.meta)) if (meta.deleted && !meta.conflict) {
         try {
+          if (!meta.dbId || !Number.isInteger(meta.revision)) {
+            // An interrupted create may have reached the server. Require review if its outcome is unknown.
+            const rows = await request(AUTH_SERVICE.client.from('applications').select('id').eq('local_id', id), serial);
+            if (rows.length) {
+              meta.dbId = rows[0].id;
+              meta.conflict = true;
+              meta.error = 'Sync failed';
+              conflictToast(id);
+              continue;
+            }
+            delete ac.meta[id];
+            delete ac.cache[id];
+            continue;
+          }
           await request(AUTH_SERVICE.client.rpc('tracker_delete_application',{p_application_id:meta.dbId,p_expected_revision:meta.revision}),serial);
           delete ac.meta[id]; delete ac.cache[id];
         } catch(error) {if(!error.conflict)throw error;meta.conflict=true;meta.error='Not synced yet';conflictToast(id);}
@@ -274,26 +373,38 @@ const trackerCloud = (() => {
     }
   }
   function candidates() { return !allowed() || !owner ? [] : S.apps.filter(a => (!account().meta[a.id]?.approved || account().meta[a.id]?.conflict) && !sample(a)); }
-  async function merge(ids) {
-    if (!allowed() || !owner || working) throw new Error('Sign in with a verified email before merging.');
-    if (!ready) await pull(epoch);
+  async function merge(ids, { defer = false, syncNew } = {}) {
+    if (!allowed() || !owner) throw new Error('Sign in with a verified email before merging.');
+    if (working) throw new Error('Account sync is busy. Please try again.');
+    if (!ready && !defer) await pull(epoch);
     const chosen = ids.map(id => appById(id));
-    if (!chosen.length || chosen.some(a => !a)) throw new Error('Select at least one record.');
+    if ((!chosen.length && syncNew !== true && !(syncNew === false && account().syncNew)) || chosen.some(a => !a)) throw new Error('Select at least one record.');
     chosen.forEach(validate);
     const ac = account(), total = new Set([...Object.entries(ac.meta).filter(([,m])=>(m.dbId||m.approved)&&!m.deleted).map(([id])=>id),...chosen.map(a=>a.id)]);
     if (total.size > 1000) throw new Error('An account can have at most 1000 applications.');
     const serial=epoch;
-    for(const a of chosen) if(ac.meta[a.id]?.conflict) { const meta=await latestConflict(a.id,serial); meta.revision=meta.conflictRevision; delete meta.conflict;delete meta.transfer; }
+    for(const a of chosen) if(ac.meta[a.id]?.conflict) { const meta=await latestConflict(a.id,serial); meta.revision=meta.conflictRevision; meta.approved=true; delete meta.conflict;delete meta.transfer; }
     let unlinked = 0;
     for (const a of chosen) {
       const meta = ac.meta[a.id] ||= { local: locals.some(x => x.id === a.id) };
+      const existing = ac.cache[a.id];
+      if (!meta.approved && meta.dbId && existing && fingerprint(a) !== fingerprint(existing)) {
+        meta.conflict = true;
+        meta.conflictLocal = clone(a);
+        meta.error = 'Sync failed';
+        conflictToast(a.id);
+        continue;
+      }
       meta.approved = true; meta.ackHash = null; meta.pendingHash = null;
       meta.blockedLink = a.linkedId && !ids.includes(a.linkedId) ? a.linkedId : null;
       if (meta.blockedLink) ++unlinked;
-      mark(a,meta,true);
+      mark(a,meta);
     }
-    persist(true); await flush();
-    const complete = !ac.waiting && !failed && chosen.every(a => !ac.meta[a.id]?.pending);
+    ac.promptDismissed = true;
+    if (typeof syncNew === 'boolean') ac.syncNew = syncNew;
+    persist(true);
+    if (!defer) await flush();
+    const complete = ready && !ac.waiting && !failed && chosen.every(a => !ac.meta[a.id]?.pending && !ac.meta[a.id]?.conflict);
     return { complete, count: chosen.length, unlinked, conflicted: chosen.some(a=>ac.meta[a.id]?.conflict) };
   }
   const needsDelete = id => !!account()?.meta[id]?.approved;
@@ -301,31 +412,64 @@ const trackerCloud = (() => {
     const meta = account()?.meta[id];
     if (!meta?.approved) return true;
     if (!confirmed) { toast('Confirm that deletion will also remove the cloud copy.','alert'); return false; }
-    if (meta.dbId) { meta.conflictLocal = clone(appById(id)); meta.deleted = true; meta.pending = false; }
+    if (meta.dbId || meta.pending) { meta.conflictLocal = clone(appById(id)); meta.deleted = true; meta.pending = false; }
     else { delete account().meta[id]; delete account().cache[id]; }
     return true;
   }
-  const pending = () => failed || !ready || account()?.waiting || Object.values(account()?.meta || {}).some(m=>m.pending || m.deleted || m.error);
-  function badge(id, { hideBrowser = false } = {}) {
-    if (!allowed() || !owner) return '';
-    const meta = account().meta[id], cloud = meta?.approved;
-    if (hideBrowser && !cloud) return '';
-    return '<span class="sync-chip '+(cloud && !pending()?'on':'')+'">'+(cloud?I.cloud:I.device)+(cloud?(meta.pending || meta.error || failed || !ready?'Not synced yet':'Account'):meta?.dbId?'This browser · account copy':'This browser')+'</span>';
+  function summary() {
+    const ac = account();
+    if (!ac) return { label: 'Saved on this device', clean: true, deviceOnly: S.apps.length };
+    const records = Object.values(ac.meta);
+    const deviceOnly = S.apps.filter(a => !ac.meta[a.id]?.approved).length;
+    const waiting = !ready || ac.waiting || records.some(m => m.pending || m.deleted);
+    const rejected = records.some(m => m.conflict || m.validationError);
+    const label = rejected || (navigator.onLine !== false && (failed || records.some(m => m.error))) ? 'Sync failed'
+      : waiting || offlineOwner ? 'Waiting to sync'
+      : records.some(m => m.approved && m.dbId) ? 'Synced' : 'Saved on this device';
+    return { label, clean: label === 'Synced' || label === 'Saved on this device', deviceOnly };
   }
-  function summary() { return !owner ? null : { label: pending() ? 'Not synced yet' : Object.values(account().meta).some(m=>m.approved)?'Synced':'This browser', clean: !pending() }; }
+  const showOffer = () => !!account() && !account().promptDismissed && candidates().some(a => !account().meta[a.id]?.approved);
+  function dismissOffer() {
+    if (!account()) return;
+    account().promptDismissed = true;
+    persist(true);
+    render();
+  }
   function linkExists(a,id) {
     return Object.values(S.trackerCloud?.accounts || {}).some(ac=>!ac.meta?.[id]?.deleted && ac.cache?.[a.id]?.linkedId===id && ac.cache?.[id]?.category==='admission');
   }
-  window.addEventListener('online',()=>{sessionChanged();schedule(0);paint();});
-  window.addEventListener('offline',()=>{if(owner){failed=true;paint();}});
-  return { allowed, sessionChanged, invalidate, capture, storage, flush, merge, candidates, badge, summary, needsDelete, prepareDelete, linkExists,
-    onLoad:()=>{if(locals){locals=S.apps;compose();capture();}},
+  window.addEventListener('online',()=>{ if (allowed()) flush(true); paint(); });
+  window.addEventListener('offline',paint);
+  return { allowed, sessionChanged, invalidate, restoreOffline, hideAccount, enrollNew, showOffer, dismissOffer, capture, storage, flush, merge, candidates, summary, needsDelete, prepareDelete, linkExists,
+    offlineWorkspace: () => offlineOwner,
+    syncNewEnabled: () => !!account()?.syncNew,
+    onLoad() {
+      if (!locals) return;
+      locals = S.apps;
+      if (offlineOwner && S.trackerCloud?.lastOwner !== owner) {
+        quiet = true;
+        invalidate();
+        quiet = false;
+      }
+      protectLocalChanges();
+      compose();
+      capture();
+    },
     preserveEmpty:id=>!!account()?.meta[id]?.approved,
     accountCount:()=>Object.values(account()?.meta || {}).filter(m=>m.dbId && !m.deleted).length,
     validate, appRow, taskRows, fromRow, reviewConflict };
 })();
 if (!CONFIG.demo) {
   AUTH_ACCOUNT_KEYS.add('acct-merge');
+  ACTIONS['tr-sync-later'] = trackerCloud.dismissOffer;
+  ACTIONS['tr-sync-open'] = () => { if (trackerCloud.allowed()) mergeModal(); };
+  ACTIONS['tr-sync-review'] = () => {
+    const meta = S.trackerCloud?.accounts[AUTH_SERVICE.user?.id]?.meta || {};
+    const conflict = Object.keys(meta).find(id => meta[id].conflict);
+    if (conflict) trackerCloud.reviewConflict(conflict);
+    else trackerCloud.flush(true);
+  };
+  ACTIONS['tr-hide-offline'] = () => { trackerCloud.hideAccount(); render(); };
   FORMS['acct-merge'] = async f => {
     if (f.dataset.busy) return; f.dataset.busy='1';
     const button=f.querySelector('button[type="submit"]');if(button)button.disabled=true;
@@ -335,10 +479,11 @@ if (!CONFIG.demo) {
         confirmModal({title:'Keep your local changes?',body:'This reloads the account revision and tries your selected local versions again. A concurrent change will still stop the write. Your previous local copy remains on this device.',ok:'Keep local changes'},()=>{f.dataset.confirmConflict='1';FORMS['acct-merge'](f);});
         return;
       }
-      const result=await trackerCloud.merge(ids);
+      const result=await trackerCloud.merge(ids, { defer: true, syncNew: !!f.elements.syncNew?.checked });
       if(!f.isConnected&&(!f.dataset.confirmConflict||modalOpen()))return;
-      if (result.complete) {closeModal();toast('Merged '+result.count+' record'+(result.count===1?'':'s')+' into your account'+(result.unlinked?' · '+result.unlinked+' linked admission not selected; link left empty':''),'cloud');render();}
-      else toast(result.conflicted?'Saved on this device. Not synced yet; resolve the conflict before retrying.':'Saved on this device. Not synced yet; retrying automatically.','alert');
+      if (!result.count) { closeModal(); toast('Sync preference saved', 'check'); render(); }
+      else if (result.complete) {closeModal();toast('Merged '+result.count+' record'+(result.count===1?'':'s')+' into your account'+(result.unlinked?' · '+result.unlinked+' linked admission not selected; link left empty':''),'cloud');render();}
+      else { closeModal(); toast(result.conflicted ? 'Saved on this device. Review the sync conflict.' : 'Saved on this device. Waiting to sync.' + (result.unlinked ? ' Unselected link left empty in the account copy.' : ''), 'cloud'); render(); }
     } catch(error) { toast(error.message,'alert'); }
     finally {delete f.dataset.busy;if(button)button.disabled=false;}
   };

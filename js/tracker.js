@@ -123,14 +123,14 @@ const trApi = {
       Object.assign(a, data, { status, updatedAt: now() }); trackerAppDefaults(a); clearInvalidTrackerLinks();
       UI.trSaveNotice = savedLinkNotice(a, previousLink, now());
       if (data.status && data.status !== status) trApi.setStatus(id, data.status, 'Saved' + UI.trSaveNotice);
-      else persist();
+      else persist(true);
       return a;
     }
     const a = { id: uid(), createdAt: now(), updatedAt: now(), pipeline: null, location: '', url: '', notes: '', ...data };
     trackerAppDefaults(a, true); S.apps.unshift(a); clearInvalidTrackerLinks();
-    UI.trSaveNotice = savedLinkNotice(a, null, now()); persist(); return a;
+    UI.trSaveNotice = savedLinkNotice(a, null, now()); persist(true); return a;
   },
-  remove(id, { cloudConfirmed = false } = {}) { if (typeof trackerCloud !== 'undefined' && !trackerCloud.prepareDelete(id,cloudConfirmed)) return false; S.apps = S.apps.filter(a => a.id !== id); clearInvalidTrackerLinks(); persist(); docsDetachApp(id); },
+  remove(id, { cloudConfirmed = false } = {}) { if (typeof trackerCloud !== 'undefined' && !trackerCloud.prepareDelete(id,cloudConfirmed)) return false; S.apps = S.apps.filter(a => a.id !== id); clearInvalidTrackerLinks(); persist(true); docsDetachApp(id); },
   setStatus(id, status, message = 'Status: ' + ST[status].label) {
     const a = appById(id); if (!a || a.status === status) return;
     setPipelineApplicationStatus(a, status, message);
@@ -203,9 +203,19 @@ function renderApps(r) {
   $('#main').innerHTML = trackerTabs(r) + greetHTML() + `
     <div class="page-head">
       <div class="grow"><h1 class="page-title">${name ? esc(name) + '\'s applications' : 'Your applications'}<button type="button" class="title-edit" data-action="tr-name" aria-label="Edit the name shown in your tracker">${I.edit}</button></h1>
-        <p class="page-sub">${all.length ? `${all.filter(isActive).length} active · ${all.length} total` : 'Track every application in one place.'} <span class="sync-chip ${sync ? (sync.label === 'Synced' ? 'on' : '') : signedIn() && S.cloud.lastMerge ? 'on' : ''}" style="margin-left:6px;vertical-align:1px">${sync ? (sync.label === 'This browser' ? I.device : I.cloud) + sync.label : signedIn() && S.cloud.lastMerge ? I.cloud + 'Synced' : I.device + 'This browser'}</span></p></div>
+        <p class="page-sub">${all.length ? `${all.filter(isActive).length} active · ${all.length} total` : 'Track every application in one place.'}
+          <span class="sync-chip ${sync?.label === 'Synced' ? 'on' : ''}" style="margin-left:6px;vertical-align:1px" data-tracker-sync-status role="status">${sync ? (sync.label === 'Saved on this device' ? I.device : I.cloud) + sync.label : I.device + 'Saved on this device'}</span>
+          ${sync?.deviceOnly && sync.label !== 'Saved on this device' ? `<span class="sub"> · ${sync.deviceOnly} device only</span>` : ''}
+          ${sync?.label === 'Sync failed' && trackerCloud.allowed() ? '<button type="button" class="link-btn" data-action="tr-sync-review">Review sync</button>' : ''}</p></div>
       <div class="row"><button type="button" class="btn btn-ghost" data-action="imp-open">${I.upload}<span class="hide-xs">Import</span></button><button type="button" class="btn btn-primary" data-action="tr-add">${I.plus}Add application</button></div>
     </div>
+    ${trackerCloud.showOffer() ? `<section class="card panel" aria-label="Tracker account sync" style="margin-bottom:12px">
+      <strong>See your applications on other browsers</strong>
+      <p class="sub">These applications are saved on this device. Choose which ones to sync to your signed-in account. Documents stay here.</p>
+      <div class="row"><button type="button" class="btn btn-primary btn-sm" data-action="tr-sync-open">Review and sync</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-action="tr-sync-later">Later</button></div>
+    </section>` : ''}
+    ${trackerCloud.offlineWorkspace() ? `<p class="note">Offline account workspace. <button type="button" class="btn btn-ghost btn-sm" data-action="tr-hide-offline">Hide account copies</button></p>` : ''}
     ${all.length ? `<div class="tiles">
       ${tile('c-brand', 'target', 'Active', all.filter(isActive).length, 'in progress')}
       ${tile('c-sun', 'clock', 'Due in 7 days', due7, due7 ? 'needs attention' : 'all clear')}
@@ -243,7 +253,7 @@ function listHTML(L) {
     ${L.map(a => { const p = progress(a);
       const on = sel && sel.has(a.id);
       return `<div class="tr-row ${on ? 'picked' : ''}" ${sel ? `role="checkbox" tabindex="0" data-action="sel-pick" data-id="${a.id}" aria-checked="${!!on}" aria-label="Select ${esc(a.title)}"` : 'role="listitem"'} ${sel ? '' : `data-nav="#/tracker/app/${a.id}"`}>
-        <div class="tr-main">${sel ? `<span class="tr-check" aria-hidden="true">${on ? I.check : ''}</span>` : ''}<div class="tr-tx"><div class="tr-title">${esc(a.title)}</div><div class="sub">${esc(applicationMeta(a))}${typeof trackerCloud !== 'undefined' ? trackerCloud.badge(a.id, { hideBrowser: true }) : ''}</div><div class="tr-org">${catTag(a.category)}${prioHTML(a.priority)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(a.org || 'No organisation')}</span></div></div></div>
+        <div class="tr-main">${sel ? `<span class="tr-check" aria-hidden="true">${on ? I.check : ''}</span>` : ''}<div class="tr-tx"><div class="tr-title">${esc(a.title)}</div><div class="sub">${esc(applicationMeta(a))}</div><div class="tr-org">${catTag(a.category)}${prioHTML(a.priority)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(a.org || 'No organisation')}</span></div></div></div>
         <div class="tr-c">${stSelect(a)}</div>
         <div class="tr-c">${dueHTML(a.deadline, a.status)}</div>
         <div class="tr-c tr-prog">${p.total ? `<div class="bar"><i style="width:${p.pct}%"></i></div>${p.pct}%` : '<span class="faint">—</span>'}</div>
@@ -257,7 +267,7 @@ function boardHTML(L) {
     return `<section class="col ${c}" data-drop="${k}" aria-label="${l}"><div class="col-head"><i></i>${l}<span class="n">${col.length}</span></div>
       ${col.length ? col.map(a => { const p = progress(a);
         return `<article class="bcard" draggable="true" data-drag="${a.id}" data-nav="#/tracker/app/${a.id}" tabindex="0" aria-label="${esc(a.title)}">
-          <div class="t">${esc(a.title)}</div><div class="o">${esc(a.org)}</div><div class="sub">${esc(applicationMeta(a))}${trackerCloud.badge(a.id, { hideBrowser: true })}</div>
+          <div class="t">${esc(a.title)}</div><div class="o">${esc(a.org)}</div><div class="sub">${esc(applicationMeta(a))}</div>
           <div class="r">${catTag(a.category)}${prioHTML(a.priority)}</div>
           <div class="r">${dueHTML(a.deadline, a.status)}${p.total ? `<span class="sub">${p.pct}%</span>` : ''}</div>
           ${p.total ? `<div class="bar"><i style="width:${p.pct}%"></i></div>` : ''}
@@ -277,7 +287,7 @@ function renderAppDetail(r) {
       <div class="row">${catTag(a.category)}${stSelect(a)}<span class="spacer"></span>
         <button type="button" class="btn btn-ghost btn-sm" data-action="tr-edit" data-id="${a.id}">${I.edit}Edit</button>
         <div class="more-menu"><button type="button" class="icon-btn" data-action="tr-rowmenu" data-id="${a.id}" aria-label="More">${I.dots}</button>${rowMenu(a)}</div></div>
-      <h2>${esc(a.title)}</h2><div class="sub" style="font-size:14px">${esc(a.org || 'No organisation')}${a.location ? ' · ' + esc(a.location) : ''}</div><div class="sub">${esc(applicationMeta(a))}${trackerCloud.badge(a.id)}</div>
+      <h2>${esc(a.title)}</h2><div class="sub" style="font-size:14px">${esc(a.org || 'No organisation')}${a.location ? ' · ' + esc(a.location) : ''}</div><div class="sub">${esc(applicationMeta(a))}</div>
       <div class="kv">
         <div><div class="k">Deadline</div><div class="v">${a.deadline ? dueHTML(a.deadline, a.status) : '<span class="faint">None</span>'}</div></div>
         <div><div class="k">Deadline date</div><div class="v">${a.deadline ? fmtDate(a.deadline) : '—'}</div></div>
@@ -344,6 +354,7 @@ FORMS['tr-app'] = f => {
 
   if (!id) {
     generatePipeline(a);
+    trackerCloud.enrollNew(a);
     if (PIPELINE_SUBMITTED.includes(a.status)) pipelineChange(a, at => completePreSubmission(a, at), { forceUndo: true, notice: UI.trSaveNotice });
     else { persist(); toast('Application added' + UI.trSaveNotice, 'check'); }
   } else if (!changedStatus) toast('Saved' + UI.trSaveNotice, 'check');

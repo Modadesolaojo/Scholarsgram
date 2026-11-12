@@ -238,7 +238,7 @@ function pipelineOverview() {
   return `<div class="page-head"><div class="ptile">${I.pipeline}</div><div class="grow"><h1 class="page-title">Pipeline</h1>
       <p class="page-sub">The work inside each application, ranked by what to do next.</p></div></div>` +
     (L.length ? L.map(({ a, na, p }) => `<article class="card pl-card" data-nav="#/tracker/app/${a.id}">
-        <div class="top-r"><span class="t">${esc(a.title)}</span>${catTag(a.category)}</div><div class="sub">${esc(applicationMeta(a))}${trackerCloud.badge(a.id, { hideBrowser: true })}</div>
+        <div class="top-r"><span class="t">${esc(a.title)}</span>${catTag(a.category)}</div><div class="sub">${esc(applicationMeta(a))}</div>
         <div class="row" style="margin-top:8px;gap:12px;flex-wrap:nowrap"><div class="bar" style="flex:1"><i style="width:${p.pct}%"></i></div><span class="sub" style="white-space:nowrap">${p.pct}% · ${p.done}/${p.total}</span>${dueHTML(a.deadline, a.status)}</div>
         ${na ? `<div class="na">${I.bolt}<span><b>${esc(na.task.title)}</b> · ${esc(na.why[0])}</span></div>` : ''}
       </article>`).join('')
@@ -351,7 +351,7 @@ FORMS['pl-task'] = f => {
     }, { primaryId: t.id, message: 'Requirement saved', forceUndo: completing && ['submit', 'request_references', 'send_recommendation_requests'].includes(t.key) });
   } else {
     t = mkTask({ ...data, completedAt: data.status === 'complete' ? now() : null }); a.pipeline.push(t);
-    a.updatedAt = now(); persist(); toast('Requirement added', 'check');
+    a.updatedAt = now(); persist(true); toast('Requirement added', 'check');
   }
   UI.plFresh = t.id; closeModal(); render();
 };
@@ -372,7 +372,7 @@ Object.assign(ACTIONS, {
   'pl-menu': (a, e) => { e.stopPropagation(); UI.menu = UI.menu === 'pl' ? null : 'pl'; render(); },
   'pl-hide-nr': () => { UI.menu = null; UI.plHideNR = !UI.plHideNR; render(); },
   'pl-regen': a => { UI.menu = null; const app = appById(a.dataset.app), have = new Set(app.pipeline.map(t => t.title.toLowerCase()));
-    const add = templateTasks(app.category).filter(t => !have.has(t.title.toLowerCase())); app.pipeline.push(...add); persist();
+    const add = templateTasks(app.category).filter(t => !have.has(t.title.toLowerCase())); app.pipeline.push(...add); persist(true);
     toast(add.length ? `Added ${add.length} template item${add.length > 1 ? 's' : ''}` : 'Nothing missing from the template', 'refresh'); render(); },
   'pl-all-done': el => {
     UI.menu = null; const a = appById(el.dataset.app);
@@ -383,6 +383,6 @@ Object.assign(ACTIONS, {
     render();
   },
   'pl-set': a => { setTaskStatus(a.dataset.app, a.dataset.id, a.dataset.s); render(); },
-  'pl-del': a => { const app = appById(a.dataset.app); app.pipeline = app.pipeline.filter(t => t.id !== a.dataset.id); persist(); closeModal(); toast('Requirement deleted', 'trash'); render(); }
+  'pl-del': a => { const app = appById(a.dataset.app); app.pipeline = app.pipeline.filter(t => t.id !== a.dataset.id); persist(true); closeModal(); toast('Requirement deleted', 'trash'); render(); }
 });
 CHANGES['pl-status'] = el => { setTaskStatus(el.dataset.app, el.dataset.id, el.value); render(); };

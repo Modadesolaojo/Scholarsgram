@@ -57,13 +57,17 @@ async function authRefresh(session) {
   const revision = AUTH_SERVICE.revision;
   if (!session) {
     AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; S.account = null;
-    if (typeof trackerCloud !== 'undefined') trackerCloud.sessionChanged();
+    trackerCloud.hideAccount();
     return false;
   }
   const { data, error } = await AUTH_SERVICE.client.auth.getUser();
   if (revision !== AUTH_SERVICE.revision) return authVerified();
   if (error || !data?.user || data.user.id !== session.user?.id) {
-    AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; S.account = null; if (typeof trackerCloud !== 'undefined') trackerCloud.sessionChanged(); return false;
+    AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; S.account = null;
+    if ((error?.name === 'AuthRetryableFetchError' || navigator.onLine === false) &&
+        S.trackerCloud?.lastOwner === session.user?.id) trackerCloud.restoreOffline(true);
+    else trackerCloud.hideAccount();
+    return false;
   }
   let profile = null;
   try { profile = await authLoadProfile(data.user); } catch { /* Auth stays valid; profile actions fail closed. */ }
@@ -103,7 +107,7 @@ async function authSignOut() {
   ++AUTH_SERVICE.revision;
   AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; AUTH_SERVICE.pendingSignup = null;
   AUTH_SERVICE.recovery = false; authRecoveryUI(); S.account = null;
-  if (typeof trackerCloud !== 'undefined') trackerCloud.sessionChanged();
+  if (typeof trackerCloud !== 'undefined') trackerCloud.hideAccount();
 }
 async function authBoot() {
   if (CONFIG.demo) { AUTH_SERVICE.ready = true; return; }
@@ -123,7 +127,8 @@ async function authBoot() {
         AUTH_SERVICE.recovery = true; authRecoveryUI(session.user);
         history.replaceState(null, '', location.pathname + location.search + AUTH_RECOVERY_ROUTE);
       }
-      if (typeof trackerCloud !== 'undefined') trackerCloud.invalidate(session?.user?.id || null);
+      if (event === 'SIGNED_OUT') trackerCloud.hideAccount();
+      else if (navigator.onLine !== false || session?.user?.id) trackerCloud.invalidate(session?.user?.id || null);
       const serial = ++AUTH_SERVICE.eventSerial;
       // SDK calls must run outside the synchronous Auth notification callback.
       setTimeout(async () => {
@@ -136,6 +141,7 @@ async function authBoot() {
           if (AUTH_SERVICE.ready && shouldRouteOut) returnToPublicLanding();
           return;
         }
+        if (navigator.onLine === false) return;
         try { await authRefresh(session); } catch { AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; S.account = null; }
         if (typeof trackerCloud !== 'undefined') trackerCloud.sessionChanged();
         if (!AUTH_SERVICE.ready) return;
@@ -144,6 +150,15 @@ async function authBoot() {
         else if (modalOpen() && ['account', 'reset'].includes(acctMode)) drawAccount();
       }, 0);
     });
+    window.addEventListener('online', async () => {
+      const revision = AUTH_SERVICE.revision;
+      try {
+        const { data, error } = await AUTH_SERVICE.client.auth.getSession();
+        if (!error && revision === AUTH_SERVICE.revision) await authRefresh(data?.session);
+      } catch { /* cached Tracker remains available if verification cannot finish */ }
+      render();
+    });
+    if (navigator.onLine === false) { trackerCloud.restoreOffline(); return; }
     // Own the exchange so SDK auto-detection cannot consume the same code twice.
     const callback = new URL(location.href);
     const code = callback.searchParams.get('code');
@@ -158,6 +173,7 @@ async function authBoot() {
     }
     const { data, error } = await AUTH_SERVICE.client.auth.getSession();
     if (!error) await authRefresh(data?.session);
+    else if (error.name === 'AuthRetryableFetchError') trackerCloud.restoreOffline(true);
     authResumeRecovery();
   } catch {
     AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; S.account = null;
