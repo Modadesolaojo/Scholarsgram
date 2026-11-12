@@ -344,7 +344,7 @@ async function shareListModal() {
       <label class="lbl" for="slCohort">Post to</label><select id="slCohort" name="cohort" class="field">${ids.map(id => `<option value="${id}">${esc(opp(id).name)}</option>`).join('')}</select>
       <label class="lbl" for="slTitle">Title</label><input id="slTitle" name="title" class="field" maxlength="200" value="Where I'm applying this cycle">
       <label class="lbl" for="slBody">Add a note <span class="opt">optional</span></label><textarea id="slBody" name="body" class="field" rows="3" maxlength="2000" placeholder="Anyone else applying to these? What should I add?"></textarea>
-      <label class="toggle" style="margin-top:12px"><input type="checkbox" name="anon"> Post without my pseudonym</label></div>
+      <label class="toggle" style="margin-top:12px"><input type="checkbox" name="anon"> Post without my pseudonym</label><div class="err" data-share-error role="alert" hidden></div></div>
     <div class="m-foot" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close">Cancel</button><button type="submit" class="btn btn-primary glow-post">${I.send}Share</button></div></form>`);
 }
 FORMS['sl-share'] = f => {
