@@ -107,11 +107,16 @@ const trackerCloud = (() => {
   function paintStatus() {
     const chip = $('[data-tracker-sync-status]');
     if (!chip) return;
-    const { label } = summary();
+    const { label, deviceOnly } = summary();
     if (chip.textContent.trim() !== label) {
       chip.innerHTML = (label === 'Saved on this device' ? I.device : I.cloud) + label;
       chip.classList.toggle('on', label === 'Synced');
     }
+    const details = $('[data-tracker-sync-details]');
+    const message = deviceOnly && label !== 'Saved on this device' ? ' · ' + deviceOnly + ' device only' : '';
+    if (details && details.textContent !== message) details.textContent = message;
+    const review = $('[data-action="tr-sync-review"]');
+    if (review) review.style.display = label === 'Sync failed' && allowed() ? '' : 'none';
   }
   function paint() {
     paintStatus();
@@ -323,7 +328,7 @@ const trackerCloud = (() => {
   }
   async function flush(download = false) {
     if (working || !owner || !allowed()) return;
-    const serial = epoch, ac = account(); working = true;
+    const serial = epoch, ac = account(); working = true; paintStatus();
     try {
       if (navigator.onLine === false) return;
       if (download || !ready || ac.waiting) await pull(serial);
@@ -423,7 +428,9 @@ const trackerCloud = (() => {
     const deviceOnly = S.apps.filter(a => !ac.meta[a.id]?.approved).length;
     const waiting = !ready || ac.waiting || records.some(m => m.pending || m.deleted);
     const rejected = records.some(m => m.conflict || m.validationError);
-    const label = rejected || (navigator.onLine !== false && (failed || records.some(m => m.error))) ? 'Sync failed'
+    const label = rejected ? 'Sync failed'
+      : working && navigator.onLine !== false ? 'Syncing'
+      : navigator.onLine !== false && (failed || records.some(m => m.error)) ? 'Sync failed'
       : waiting || offlineOwner ? 'Waiting to sync'
       : records.some(m => m.approved && m.dbId) ? 'Synced' : 'Saved on this device';
     return { label, clean: label === 'Synced' || label === 'Saved on this device', deviceOnly };

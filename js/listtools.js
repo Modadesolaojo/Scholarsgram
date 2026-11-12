@@ -322,22 +322,24 @@ function exportListImages() {
     <div class="m-foot"><button type="button" class="btn btn-ghost" data-action="sel-share">${I.cohorts}Share to a cohort</button><span class="spacer"></span>${pages > 1 ? `<button type="button" class="btn btn-primary" data-action="li-all">${I.download}Download all</button>` : `<a class="btn btn-primary" href="${imgs[0]}" download="${base}.png">${I.download}Download PNG</a>`}</div></div>`);
   UI.liImgs = imgs.map((src, i) => [src, `${base}${pages > 1 ? '-' + (i + 1) : ''}.png`]);
 }
-const SL_COLS = [['title', 'Title', true], ['org', 'Organisation', true], ['category', 'Category', true], ['status', 'Status', true], ['deadline', 'Deadline', false], ['notes', 'Notes', false]];
-const slCell = (a, k) => k === 'title' ? a.title : k === 'org' ? (a.org || '') : k === 'category' ? (CATS[a.category]?.label || '') : k === 'status' ? ST[a.status].label : k === 'deadline' ? (a.deadline ? fmtDate(a.deadline) : '') : (a.notes || '').slice(0, 140);
+const SL_COLS = [['title', 'Title', true], ['org', 'Organisation', true], ['category', 'Category', true], ['status', 'Status', true], ['deadline', 'Deadline', false]];
+const slCell = (a, k) => k === 'title' ? a.title : k === 'org' ? (a.org || '') : k === 'category' ? (CATS[a.category]?.label || '') : k === 'status' ? ST[a.status].label : (a.deadline ? fmtDate(a.deadline) : '');
 function listTable(list, max) {
   const rows = max ? list.rows.slice(0, max) : list.rows, more = list.rows.length - rows.length;
   return `<div class="pl-table"><table><thead><tr>${list.cols.map(k => `<th>${esc(SL_COLS.find(c => c[0] === k)?.[1] || k)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((v, i) => `<td>${list.cols[i] === 'status' ? `<span class="st ${(STATUSES.find(s => s[1] === v) || [, , 'c-slate'])[2]}">${esc(v)}</span>` : list.cols[i] === 'category' ? `<span class="tag ${(Object.values(CATS).find(c => c.label === v) || { c: 'c-slate' }).c}">${esc(v)}</span>` : esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>${more > 0 ? `<div class="pl-more">+ ${more} more</div>` : ''}</div>`;
 }
-function shareListModal() {
-  if (!signedIn()) { toast('Sign in to share with your cohorts', 'lock'); openAccount('login'); return; }
-  if (!S.me || !S.account.adultConfirmed) { closeModal(); nav('#/cohorts'); toast('Set up Cohorts first, then share', 'cohorts'); return; }
-  const ids = joinedIds(); if (!ids.length) { closeModal(); nav('#/cohorts/discover'); toast('Join a cohort first', 'compass'); return; }
+async function shareListModal() {
+  const origin = location.hash;
+  const ids = await cohortCloud.shareDestinations();
+  if (!ids.length || location.hash !== origin) return;
   UI.slCols = UI.slCols || SL_COLS.filter(c => c[2]).map(c => c[0]);
   const L = filteredApps().filter(a => UI.sel?.has(a.id));
+  if (!L.length) return;
+  UI.slShareRows = L.slice(0, 50).map(a => Object.fromEntries(SL_COLS.map(([k]) => [k, Array.from(slCell(a, k)).slice(0, 200).join('')])));
   modal(`<form class="modal" data-form="sl-share" role="dialog" aria-modal="true" aria-labelledby="slT" style="max-width:640px"><div class="m-head"><h3 id="slT">Share ${L.length} application${L.length === 1 ? '' : 's'}</h3>${xBtn}</div>
     <div class="m-body"><span class="lbl" style="margin-top:0">Columns to include</span>
       <div class="sl-cols">${SL_COLS.map(([k, l]) => `<label class="chipbox"><input type="checkbox" data-change="sl-col" value="${k}" ${UI.slCols.includes(k) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
-      <div class="mini-label" style="margin-top:14px">Exactly what will be posted</div><div id="slPrev" class="sk-prev">${listTable({ cols: UI.slCols, rows: L.slice(0, 50).map(a => UI.slCols.map(k => slCell(a, k))) })}</div>
+      <div class="mini-label" style="margin-top:14px">Exactly what will be posted</div><div id="slPrev" class="sk-prev">${listTable({ cols: UI.slCols, rows: UI.slShareRows.map(row => UI.slCols.map(k => row[k])) })}</div>
       ${L.length > 50 ? '<p class="help">Only the first 50 are shared.</p>' : ''}
       <label class="lbl" for="slCohort">Post to</label><select id="slCohort" name="cohort" class="field">${ids.map(id => `<option value="${id}">${esc(opp(id).name)}</option>`).join('')}</select>
       <label class="lbl" for="slTitle">Title</label><input id="slTitle" name="title" class="field" maxlength="200" value="Where I'm applying this cycle">
@@ -346,15 +348,17 @@ function shareListModal() {
     <div class="m-foot" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close">Cancel</button><button type="submit" class="btn btn-primary glow-post">${I.send}Share</button></div></form>`);
 }
 FORMS['sl-share'] = f => {
-  const title = f.title.value.trim(); if (title.length < 3) { f.title.classList.add('bad'); f.title.focus(); return; }
+  if (!f.isConnected) return;
+  const title = f.elements.title.value.trim(); if (title.length < 3) { f.elements.title.classList.add('bad'); f.elements.title.focus(); return; }
   if (!UI.slCols.length) { toast('Choose at least one column', 'alert'); return; }
-  const L = filteredApps().filter(a => UI.sel?.has(a.id)).slice(0, 50);
+  const list = { cols: [...UI.slCols], rows: UI.slShareRows.map(row => UI.slCols.map(k => row[k])) };
+  if (!CONFIG.demo) return cohortCloud.shareTrackerPost(f, { p_list: list }, () => { UI.sel = null; });
   const p = api.createPost({ cohort: f.cohort.value, kind: 'List', title, body: f.body.value.trim(), anon: f.anon.checked });
-  p.list = { cols: [...UI.slCols], rows: L.map(a => UI.slCols.map(k => slCell(a, k))) }; persist();
+  p.list = list; persist();
   UI.sel = null; closeModal(); toast('Shared to ' + opp(p.cohort).name, 'check'); nav('#/cohorts/post/' + p.id);
 };
 CHANGES['sl-col'] = el => { const k = el.value; UI.slCols = el.checked ? SL_COLS.map(c => c[0]).filter(c => c === k || UI.slCols.includes(c)) : UI.slCols.filter(c => c !== k);
-  const L = filteredApps().filter(a => UI.sel?.has(a.id)).slice(0, 50); $('#slPrev').innerHTML = UI.slCols.length ? listTable({ cols: UI.slCols, rows: L.map(a => UI.slCols.map(c => slCell(a, c))) }) : '<p class="sub" style="margin:0">Choose at least one column.</p>'; };
+  $('#slPrev').innerHTML = UI.slCols.length ? listTable({ cols: UI.slCols, rows: UI.slShareRows.map(row => UI.slCols.map(c => row[c])) }) : '<p class="sub" style="margin:0">Choose at least one column.</p>'; };
 Object.assign(ACTIONS, {
   'sel-start': () => { UI.sel = new Set(); S.tr.view = 'list'; render(); },
   'sel-done': () => { UI.sel = null; render(); },

@@ -74,14 +74,19 @@ async function downloadSankey(snapshot=false) {
     const a = document.createElement('a'); a.href = png; a.download = file; document.body.appendChild(a); a.click(); a.remove();
   } catch (e) { toast('Couldn\'t create the image in this browser', 'alert'); }
 }
-function shareSankeyModal(snapshot=false) {
-  if (!signedIn()) { toast('Sign in to share with your cohorts', 'lock'); openAccount('login'); return; }
-  if (!S.me || !S.account.adultConfirmed) { closeModal(); nav('#/cohorts'); toast('Set up Cohorts first, then share', 'cohorts'); return; }
-  const ids = joinedIds(); if (!ids.length) { closeModal(); nav('#/cohorts/discover'); toast('Join a cohort first', 'compass'); return; }
-  const context=currentSankeyContext(snapshot),snap=shareChartData(context);UI.skShareData=snap;
+async function shareSankeyModal(snapshot=false) {
+  const origin = location.hash;
+  const ids = await cohortCloud.shareDestinations();
+  if (!ids.length || location.hash !== origin) return;
+  const context = currentSankeyContext(snapshot);
+  if (!context.apps.length) { toast('There are no applications to share.', 'alert'); return; }
+  // The server's chart schema accepts category/status pairs only.
+  const snap = CONFIG.demo ? shareChartData(context) : context.apps.slice(0, 200).map(a => [a.category, a.status]);
+  UI.skShareData = snap;
   modal(`<form class="modal" data-form="sk-share" role="dialog" aria-modal="true" aria-labelledby="ssT" style="max-width:600px"><div class="m-head"><h3 id="ssT">Share your journey</h3>${xBtn}</div>
     <div class="m-body"><div class="sk-prev">${sharedSankeyHTML(snap)}</div>
-      <p class="note" style="margin:8px 0 12px">${I.shield}<span>${context.names?'Programme titles, categories, current stages, years and attempts are shared. Never emails, IDs, notes, links or documents.':'Only categories and current stages are shared. Never titles, organisations, deadlines or notes.'}</span></p>
+      <p class="note" style="margin:8px 0 12px">${I.shield}<span>${CONFIG.demo && context.names?'Programme titles, categories, current stages, years and attempts are shared. Never emails, IDs, notes, links or documents.':'Only categories and current stages are shared. Never titles, organisations, deadlines or notes.'}</span></p>
+      ${!CONFIG.demo && context.apps.length > 200 ? '<p class="help">Only the first 200 applications are included in this chart.</p>' : ''}
       <label class="lbl" for="skCohort">Post to</label><select id="skCohort" name="cohort" class="field">${ids.map(id => `<option value="${id}">${esc(opp(id).name)}</option>`).join('')}</select>
       <label class="lbl" for="skTitle">Title</label><input id="skTitle" name="title" class="field" maxlength="200" value="My application journey so far">
       <label class="lbl" for="skBody">Add a note <span class="opt">optional</span></label><textarea id="skBody" name="body" class="field" rows="3" maxlength="2000" placeholder="What's working, what's stuck, what you'd do differently"></textarea>
@@ -89,7 +94,9 @@ function shareSankeyModal(snapshot=false) {
     <div class="m-foot" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close">Cancel</button><button type="submit" class="btn btn-primary">${I.send}Share</button></div></form>`);
 }
 FORMS['sk-share'] = f => {
-  const title = f.title.value.trim(); if (title.length < 3) { f.title.classList.add('bad'); f.title.focus(); return; }
+  if (!f.isConnected) return;
+  const title = f.elements.title.value.trim(); if (title.length < 3) { f.elements.title.classList.add('bad'); f.elements.title.focus(); return; }
+  if (!CONFIG.demo) return cohortCloud.shareTrackerPost(f, { p_chart: UI.skShareData });
   const p = api.createPost({ cohort: f.cohort.value, kind: 'Progress', title, body: f.body.value.trim(), anon: f.anon.checked });
   p.chart = UI.skShareData; persist();
   closeModal(); toast('Shared to ' + opp(p.cohort).name, 'check'); nav('#/cohorts/post/' + p.id);
@@ -105,5 +112,5 @@ const postChartHTML = (p, detail) => (p.chart && (p.chart.apps?.length || p.char
   (p.list && p.list.rows?.length ? `<div class="p-list">${listTable(p.list, detail ? 0 : 4)}</div>` : '');
 Object.assign(ACTIONS, {
   'sk-download': a => downloadSankey(a?.dataset.snapshot === '1'),
-  'sk-share': a => shareSankeyModal(a?.dataset.snapshot === '1')
+  'sk-share': a => shareSankeyModal(a?.dataset?.snapshot === '1')
 });

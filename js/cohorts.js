@@ -739,8 +739,15 @@ const cohortCloud = {
       if (old) Object.assign(old, p); else S.posts.push(p);
     }
   },
-  async load(force) {
+  load(force) {
     cohortCloud.syncOwner();
+    const st = cohortCloud.st;
+    if (st.pending) return st.pending;
+    const pending = cohortCloud.loadData(force);
+    st.pending = pending.finally(() => { st.pending = null; });
+    return st.pending;
+  },
+  async loadData(force) {
     const st = cohortCloud.st;
     if (!cohortCloud.live() || !AUTH_SERVICE.user || !S.account || st.busy || (!force && st.at && Date.now() - st.at < 20000)) return;
     const s0 = cohortCloud.st; s0.busy = true; s0.at = Date.now(); const rev = AUTH_SERVICE.revision; let changed = false;
@@ -782,6 +789,53 @@ const cohortCloud = {
     else if (r.v === 'me') cohortCloud.fetch('mine', { p_scope: 'mine', p_limit: 50 });
     else if (r.v === 'post') cohortCloud.fetch('post:' + r.id);
     else if (r.v === 'messages') { dmCloud.refresh(); if (r.id) dmCloud.thread(r.id).then(ch => ch && dmCloud.paint()); }
+  },
+  async shareDestinations() {
+    if (!signedIn()) {
+      toast('Sign in to share with your cohorts', 'lock'); openAccount('login'); return [];
+    }
+    if (!CONFIG.demo) {
+      if (!cohortCloud.live() || !S.account) {
+        toast('Cohorts could not load. Check your connection and try again.', 'alert'); return [];
+      }
+      const revision = AUTH_SERVICE.revision;
+      if (!cohortCloud.st.loaded) await cohortCloud.load(true);
+      if (revision !== AUTH_SERVICE.revision) return [];
+      if (!cohortCloud.st.loaded) {
+        toast(cohortCloud.st.busy ? 'Cohorts are loading. Try again in a moment.' : 'Cohorts could not load. Check your connection and try again.', 'alert');
+        return [];
+      }
+    }
+    if (!S.me || !(CONFIG.demo ? S.account?.adultConfirmed : S.account?.eligible)) {
+      closeModal(); UI.obShown = false; nav('#/cohorts'); toast('Set up Cohorts first, then share', 'cohorts'); return [];
+    }
+    const ids = joinedIds();
+    if (!ids.length) { closeModal(); nav('#/cohorts/discover'); toast('Join a cohort first', 'compass'); }
+    return ids;
+  },
+  async shareTrackerPost(form, attachment, onSuccess) {
+    const button = form.querySelector('button[type="submit"]');
+    if (button.disabled || !form.isConnected) return;
+    const cohort = form.elements.cohort.value;
+    if (!signedIn() || !S.account?.eligible || !S.me || !joinedIds().includes(cohort)) {
+      toast('Choose a cohort you have joined and try again.', 'alert'); return;
+    }
+    const title = form.elements.title.value.trim();
+    const body = form.elements.body.value.trim() || (attachment.p_chart ? 'Application progress snapshot' : 'Application list');
+    button.disabled = true;
+    try {
+      const p = await cohortCloud.rpc('post_create', {
+        p_cohort: cohort, p_kind: attachment.p_chart ? 'Progress' : 'List',
+        p_title: title, p_body: body, p_anon: form.elements.anon.checked, ...attachment
+      });
+      if (!p?.id || p.cohort !== cohort) throw new Error('Cohorts could not confirm the post. Check the cohort before trying again.');
+      cohortCloud.mergePosts([p]);
+      if (!form.isConnected) return;
+      onSuccess?.();
+      closeModal(); toast('Shared to ' + opp(cohort).name, 'check'); nav('#/cohorts/post/' + p.id);
+    } catch (error) {
+      if (form.isConnected) toast(hubMsg(error), 'alert');
+    } finally { button.disabled = false; }
   },
   async confirmEligibility() {
     const { error } = await AUTH_SERVICE.client.rpc('confirm_eligibility', { p_adult: true, p_guidelines: true });
@@ -872,7 +926,7 @@ const cohortCloud = {
     'c-sync': el => { const id = el.dataset.id, on = el.checked;
       return cohortCloud.call(async () => { await cohortCloud.rpc('cohort_set_sync', { p_cohort: id, p_on: on }); if (S.journey[id]) S.journey[id].sync = on; toast(on ? 'Stage will follow your tracker' : 'Stage sync off', 'refresh'); }); }
   },
-  /* Called once from guardUnavailableServices(): swap the data-changing handlers for the server-backed ones. */
+  /* Called from guardUnavailableServices(): swap the data-changing handlers for the server-backed ones. */
   install() { Object.assign(api, cohortCloud.api, dmCloud.api); Object.assign(dm, dmCloud.methods); Object.assign(ACTIONS, cohortCloud.actions, dmCloud.actions); Object.assign(CHANGES, cohortCloud.changes);
     if (!dmCloud.timer) dmCloud.timer = setInterval(() => { if (document.visibilityState === 'visible') dmCloud.refresh(); }, 20000);   // safety net if Realtime is unavailable
     FORMS.post = cohortCloud.forms.post; FORMS.cohort = cohortCloud.forms.cohort; FORMS.comment = FORMS.reply = cohortCloud.forms.comment; FORMS.report = cohortCloud.forms.report; FORMS['alias-change'] = cohortCloud.forms['alias-change']; }
