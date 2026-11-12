@@ -93,11 +93,13 @@ const iAmProven = id => S.journey[id]?.outcome === 'passed';
 const visiblePost = p => !p.hidden && !p.removed && !S.suspended.includes(p.alias) && opp(p.cohort);
 const stepsAhead = p => { const s = myStage(p.cohort); return s === null ? null : p.stage - s; };
 const canBeen = p => { const o = opp(p.cohort); return joinedIds().some(id => opp(id).type === o.type && (S.journey[id].stage > p.stage || (S.journey[id].stage === p.stage && S.journey[id].outcome))); };
-const daysLeft = o => Math.ceil((o.deadline - now()) / D);
+const daysLeft = o => o.open ? 99999 : Math.ceil((o.deadline - now()) / D);
 const countdown = o => { const d = daysLeft(o);
+  if (o.open) return `<span class="countdown">${I.clock}Always open</span>`;
   if (d < 0) return `<span class="countdown">${I.clock}Deadline passed</span>`;
   return `<span class="countdown ${d <= 10 ? 'urgent' : ''}">${I.clock}${d === 0 ? 'Due today' : d + ' day' + (d === 1 ? '' : 's') + ' left'}</span>`; };
-const total = o => o.dist.reduce((a, b) => a + b, 0);
+const total = o => o.total ?? o.dist.reduce((a, b) => a + b, 0);   // cloud cohorts send members already hidden below 5
+const commentsN = p => p.cloud ? p.commentCount || 0 : countC(p.comments);
 const distBar = (o, mini) => { const t = Math.max(1, total(o));
   return `<div class="dist ${mini ? 'mini' : ''}" role="img" aria-label="Stage distribution">${o.dist.map((n, i) => n ? `<span class="s${i}" style="width:${n / t * 100}%;background:var(--c)"></span>` : '').join('')}</div>`; };
 const stagePill = (o, i) => i === null || i === undefined || !o ? '' : `<span class="stage s${i}">${stageName(o, i)}</span>`;
@@ -217,7 +219,7 @@ const pulseHTML = () => {
 };
 function cohortsRight(r) {
   if (!signedIn() || !S.me) return '';
-  const next = joinedIds().map(opp).filter(o => daysLeft(o) >= 0).sort((a, b) => a.deadline - b.deadline)[0];
+  const next = joinedIds().map(opp).filter(o => !o.open && daysLeft(o) >= 0).sort((a, b) => a.deadline - b.deadline)[0];
   return `${next ? `<section class="panel"><h4>Next deadline</h4><a class="dl-big" href="#/cohorts/c/${next.id}">${esc(next.name)}</a><div class="sub">${esc(next.org)}</div><div class="dl-meta">${countdown(next)}${stagePill(next, myStage(next.id))}</div></section>` : ''}
     <section class="panel"><h4>Cohort pulse</h4><div id="pulse">${pulseHTML()}</div></section>
         <p class="note" style="padding:0 4px">${I.lock}<span>You appear as ${esc(S.me.alias)} with your stage. Your email is never shown; share more only if you want to.</span></p>`;
@@ -229,7 +231,7 @@ const reactBar = (p, detail) => {
   const o = opp(p.cohort), been = canBeen(p), r = p.reactions, m = p.mine;
   const btn = (k, icon, label, title, extra = '') => `<button type="button" class="re ${k} ${m[k] ? 'on' : ''}" data-action="react" data-id="${p.id}" data-k="${k}" aria-pressed="${m[k]}" aria-label="${label}" title="${title}" ${extra}>${icon}<span class="n">${kfmt(r[k])}</span><span class="lbl-t">${label}</span></button>`;
   return `<div class="actions">${btn('helped', I.bulb, 'Helped', 'This helped me')}${btn('same', I.hands, 'Same here', 'Same here')}
-    <button type="button" class="act" ${detail ? 'data-action="focus-comment"' : `data-open="${p.id}"`} aria-label="${countC(p.comments)} comments">${I.cmt}<span>${kfmt(countC(p.comments))}</span></button>
+    <button type="button" class="act" ${detail ? 'data-action="focus-comment"' : `data-open="${p.id}"`} aria-label="${commentsN(p)} comments">${I.cmt}<span>${kfmt(commentsN(p))}</span></button>
     ${detail ? btn('been', been || m.been ? I.compass : I.lock, 'Been there', been ? 'You have passed this stage' : 'Unlocks once you pass ' + stageName(o, p.stage), been || m.been ? '' : 'disabled') : ''}
     <span class="spacer"></span>
     ${detail ? `<button type="button" class="act ${p.saved ? 'saved' : ''}" data-action="save" data-id="${p.id}" aria-label="${p.saved ? 'Unsave' : 'Save'}">${I.save}</button><button type="button" class="act" data-action="share-dm" data-id="${p.id}" aria-label="Send in a message">${I.send}</button>` : ''}</div>`;
@@ -308,11 +310,21 @@ function cohortsGate() {
     </section>`;
 }
 function renderCohorts(r) {
-  if (!CONFIG.demo) { $('#main').innerHTML = cohortsGate() + '<p class="note" role="status">' + SHARED_UNAVAILABLE + '</p>'; return; }
+  if (!CONFIG.demo) {
+    if (!cohortCloud.live()) { $('#main').innerHTML = cohortsGate() + '<p class="note" role="status">' + SHARED_UNAVAILABLE + '</p>'; return; }
+    if (signedIn() && !S.account) {
+      $('#main').innerHTML = emptyBox('ghost', 'Your account could not load. Refresh the page to try again.'); return;
+    }
+    if (signedIn() && !cohortCloud.st.loaded) {
+      cohortCloud.load();
+      $('#main').innerHTML = cohortCloud.st.failed ? emptyBox('ghost', 'Cohorts could not load. Check your connection and refresh the page.') : emptyBox('ghost', 'Loading…'); return;
+    }
+  }
   const m = $('#main');
-  if (signedIn() && S.me && !S.account.adultConfirmed) { m.innerHTML = cohortsGate(); if (!modalOpen()) adultModal(); return; }
+  if (signedIn() && S.me && !S.account?.eligible) { m.innerHTML = cohortsGate(); if (!modalOpen()) adultModal(); return; }
   if (!signedIn() || !S.me) { m.innerHTML = cohortsGate(); if (signedIn() && !S.me && !modalOpen() && !UI.obShown) { UI.obShown = true; onboarding(); } return; }
   if (r.v !== 'post') UI.replyTo = null;
+  if (!CONFIG.demo) cohortCloud.need(r);
   if (r.v === 'messages') return renderDM(r);
   UI.dmSel = null; UI.dmMenu = false;
   const search = `<div class="filters" style="margin-bottom:12px"><label class="search-in">${I.search}<input type="search" id="cq" data-input="c-q" value="${esc(UI.cq)}" placeholder="Search posts" aria-label="Search posts"></label></div>`;
@@ -337,7 +349,7 @@ function renderCohorts(r) {
     m.innerHTML = cohortsTabs(r) + `<button type="button" class="back" data-action="back">${I.back}Back</button>
     <section class="card room"><div class="type">${tIcon(o.type)}${TYPES[o.type].label} · ${esc(o.cycle)}</div><h2>${esc(o.name)}</h2><div class="sub" style="font-size:14px">${esc(o.org)}</div>
       <div class="dl-meta">${countdown(o)}<span class="sub">${cnt(total(o))} applying</span></div>${distBar(o)}
-      <div class="legend">${TYPES[o.type].stages.map((n, i) => `<span class="s${i}"><i></i>${n} ${cnt(o.dist[i])}</span>`).join('')}</div>
+      <div class="legend">${TYPES[o.type].stages.map((n, i) => `<span class="s${i}"><i></i>${n} ${o.small?.[i] ? '<5' : cnt(o.dist[i])}</span>`).join('')}</div>
       ${j ? `<div class="mystage-label">Your stage</div>${stepper(o)}${outcomeRow(o)}` : `<div class="row" style="margin-top:20px"><label class="sub" for="joinStage">I'm at</label>
         <select id="joinStage" class="sel">${TYPES[o.type].stages.map((n, i) => `<option value="${i}" ${track && trackerToStage(track.status) === i ? 'selected' : ''}>${n}</option>`).join('')}</select>
         <button type="button" class="btn btn-primary btn-sm" data-action="join" data-id="${o.id}">Join cohort</button></div>`}
@@ -359,6 +371,7 @@ function renderCohorts(r) {
         : emptyBox('route', `You haven't joined any cohorts yet.<div style="margin-top:12px"><a class="btn btn-primary btn-sm" href="#/cohorts/discover">Discover cohorts</a></div>`));
   } else if (r.v === 'post') {
     const p = post(r.id);
+    if (!p && !CONFIG.demo && !cohortCloud.missing[r.id]) { m.innerHTML = cohortsTabs(r) + emptyBox('ghost', 'Loading…'); return; }
     if (!p || !visiblePost(p)) { m.innerHTML = emptyBox('ghost', `This post was removed or doesn't exist.<br><br><a href="#/cohorts">Back to feed</a>`); return; }
     const o = opp(p.cohort), ms = myStage(o.id);
     const typing = UI.typing && UI.typing.postId === p.id ? `<div class="typing">${avatar(UI.typing.alias, 'sm')}<b>${esc(UI.typing.alias)}</b> is replying <span class="dots"><span></span><span></span><span></span></span></div>` : '';
@@ -414,7 +427,7 @@ function rowsHTML() {
   if (!L.length) return `<div class="empty" style="padding:30px 14px">${q ? 'No matches.' : UI.dmTab === 'requests' ? 'No message requests.' : `No conversations yet.<div style="margin-top:12px"><button type="button" class="btn btn-primary btn-sm" data-action="dm-new">${I.msgPlus}New message</button></div>`}</div>`;
   return L.map(c => { const u = dm.unread(c), l = dm.last(c);
     return `<button type="button" class="dl-row ${r.id === c.id ? 'on' : ''} ${u ? 'unread' : ''}" data-nav="#/messages/${c.id}">
-      <span class="av-wrap">${avatar(c.peer, 'md')}${hue(c.peer) % 3 === 0 ? '' : '<span class="on-dot" title="Active recently"></span>'}</span>
+      <span class="av-wrap">${avatar(c.peer, 'md')}${CONFIG.demo && hue(c.peer) % 3 !== 0 ? '<span class="on-dot" title="Active recently"></span>' : ''}</span>
       <span class="grow"><span class="r1"><b>${esc(c.peer)}</b>${c.muted ? I.bellOff : ''}${c.status === 'request_out' ? '<span class="ptag req">Request sent</span>' : ''}<span class="t">${l ? ago(l.at) : ''}</span></span>
       <span class="r2"><span class="pv">${preview(c)}</span>${u && c.status !== 'request_in' ? '<span class="ub"></span>' : ''}</span></span></button>`; }).join('');
 }
@@ -491,6 +504,10 @@ function threadHTML(c) {
 }
 function renderDM(r) {
   const c = r.id && dm.conv(r.id);
+  if (!CONFIG.demo && !dmCloud.loaded) {
+    $('#main').innerHTML = emptyBox('ghost', dmCloud.failed ? 'Messages could not load. Check your connection and try again.' : 'Loading…');
+    return;
+  }
   if (r.id && (!c || S.dm.blocked.includes(c.peer))) { nav('#/messages'); return; }
   if (c && c.status === 'request_in') UI.dmTab = 'requests';
   $('#main').innerHTML = `<div class="dm ${c ? 'has-thread' : ''}"><section class="dm-list" aria-label="Conversations">${dmListHTML()}</section>
@@ -625,9 +642,13 @@ function onboarding() {
     else if (k === 'next') { const chk = aliasCheck($('#obAliasIn').value); if (!chk.ok) { $('#obAliasMsg').innerHTML = aliasMsgHTML(chk); $('#obAliasIn').focus(); return; } alias = $('#obAliasIn').value.trim();
       agreed.adult = $('#obAdult').checked; agreed.rules = $('#obRules').checked;
       if (!agreed.adult || !agreed.rules) { $('#obErr').textContent = !agreed.adult ? 'Cohorts is only for people aged 18 and over.' : 'Please agree to the Community Guidelines to continue.'; return; }
+      if (!CONFIG.demo) { b.disabled = true; cohortCloud.confirmEligibility().then(() => { step = 2; draw(); }, err => { b.disabled = false; $('#obErr').textContent = hubMsg(err); }); return; }
       Object.assign(S.account, { adultConfirmed: true, guidelinesAt: now(), eligible: true, eligibleAt: now() }); persist(); step = 2; draw(); } else if (k === 'back') { step = 1; draw(); } else if (k === 'type') { t = b.dataset.t; draw(); }
     else if (k === 'pick') { if (b.checked) picks[b.dataset.id] = 0; else delete picks[b.dataset.id]; draw(); }
     else if (k === 'cancel') { root.onclick = root.onchange = null; closeModal(); nav('#/tracker'); }
+    else if (k === 'done' && !CONFIG.demo) { b.disabled = true;
+      cohortCloud.onboard(alias, picks).then(() => { root.onclick = root.onchange = null; closeModal(); toast('Welcome, ' + alias, 'sparkle'); nav('#/cohorts'); },
+        err => { step = 1; draw(); $('#obAliasMsg').innerHTML = aliasMsgHTML({ ok: false, msg: hubMsg(err) }); }); }
     else if (k === 'done') { root.onclick = root.onchange = null; api.createProfile(alias); Object.entries(picks).forEach(([id, s]) => api.joinCohort(id, s));
       closeModal(); toast('Welcome, ' + alias, 'sparkle'); nav('#/cohorts'); } };
   root.onchange = e => { const s = e.target.closest('[data-ob="stage"]'); if (s) picks[s.dataset.id] = +s.value; };
@@ -654,7 +675,7 @@ function newCohort() {
       <label class="lbl" for="nName">Opportunity name</label><input id="nName" class="field" maxlength="90" placeholder="e.g. Commonwealth Shared Scholarship" />
       <label class="lbl" for="nOrg">Organisation or institution</label><input id="nOrg" class="field" maxlength="90" placeholder="e.g. University of Leeds" />
       <div class="form-grid"><div><label class="lbl" for="nCycle">Cycle</label><input id="nCycle" class="field" maxlength="20" value="2027" /></div><div><label class="lbl" for="nDate">Deadline</label><input id="nDate" class="field" type="date" /></div></div>
-      <div class="err" id="nErr" role="alert"></div><p class="note">${I.shield}<span>In production this goes to the Applications Hub for review before the cohort opens.</span></p></div>
+      <div class="err" id="nErr" role="alert"></div><p class="note">${I.shield}<span>Your cohort opens straight away. Check the name first, so others applying can find the same room.</span></p></div>
     <div class="m-foot" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close">Cancel</button><button class="btn btn-primary" type="submit">Create and join</button></div></form>`);
   $('#nName').focus();
 }
@@ -668,6 +689,387 @@ FORMS.cohort = () => {
   const o = api.createCohort({ type: $('#nType').value, name, org, cycle: $('#nCycle').value.trim() || '-', deadline: dl });
   api.joinCohort(o.id, 0); closeModal(); toast('Cohort created', 'check'); nav('#/cohorts/c/' + o.id);
 };
+
+/* =====================================================================
+   PRODUCTION DATA LAYER (Supabase RPCs). The screens keep reading S.me, S.opps, S.journey and S.posts;
+   in production those are filled from cohorts_list / feed / post_get and are never written to localStorage.
+   Writes go to the server first, then the screen updates from the server's answer.
+   ===================================================================== */
+const COHORT_LIVE_KEYS = new Set(['c-onboard', 'c-kind', 'c-track', 'c-sync', 'c-type', 'c-q', 'react', 'help-c', 'compose', 'sort', 'disc-type', 'room-stage',
+  'csort', 'menu', 'save', 'hide', 'delete', 'report', 'share', 'quick-join', 'join', 'leave', 'stage', 'outcome', 'new-cohort', 'collapse', 'reply',
+  'cancel-reply', 'focus-comment', 'adult-ok', 'alias-open', 'alias-roll', 'alias-in', 'alias-change', 'post', 'comment', 'cohort',
+  'dm-new', 'dm-start', 'dm-open', 'dm-tab', 'dm-sel', 'dm-react', 'dm-reply', 'dm-copy', 'dm-edit', 'dm-unsend', 'dm-report-msg', 'dm-cancel-ctx', 'dm-menu',
+  'dm-mute', 'dm-report', 'dm-block', 'dm-delete', 'dm-accept', 'dm-decline', 'dm-warn-send', 'dm-warn-edit', 'dm-pref', 'dm-share-remind', 'dm-receipts',
+  'unblock', 'share-dm', 'share-pick', 'profile', 'dm', 'dm-q', 'nm-q', 'sh-q']);
+const baseProfile = api.getPublicProfile;   // local guess from loaded posts; the server's public_profile is layered on top
+const cohortCloud = {
+  st: { at: 0, busy: false, loaded: false, failed: false, sig: '' }, owner: null, seen: {}, missing: {},
+  live: () => !CONFIG.demo && !!hubCloud.client(),
+  rpc: (n, a) => hubCloud.rpc(n, a),
+  syncOwner() {
+    const owner = AUTH_SERVICE.user?.id || null;
+    if (owner === cohortCloud.owner) return;
+    if (cohortCloud.owner) {
+      closeModal();
+      confirmFn = null;
+      reportCtx = sharePost = null;
+    }
+    cohortCloud.owner = owner;
+    S.me = null;
+    S.opps = [];
+    S.posts = [];
+    S.journey = {};
+    cohortCloud.st = { at: 0, busy: false, loaded: false, failed: false, sig: '' };
+    cohortCloud.seen = {};
+    cohortCloud.missing = {};
+    Object.assign(S.dm, { convs: [], blocked: [], blockedPid: {}, receipts: true });
+    Object.assign(UI, { obShown: false, drafts: {}, dmTyping: {}, dmEdit: null, dmReply: null, dmSel: null, dmMenu: false, dmWarnOk: false, replyTo: null });
+    dmCloud.unsubscribe();
+    Object.assign(dmCloud, { th: {}, prof: {}, sig: '', loaded: false, failed: false });
+  },
+  meFrom(m) { return m && m.alias ? { alias: m.alias, joined: m.joined, dmPref: m.dm_pref, readReceipts: m.read_receipts !== false, publicId: m.public_id, aliasChangedAt: m.alias_changed_at, aliasSince: m.alias_changed_at || m.joined, history: S.me?.history || [] } : null; },
+  oppFrom(c) { return { id: c.id, type: c.type, name: c.name, org: c.org, cycle: c.cycle, deadline: c.deadline || 8e15, open: !c.deadline, general: !!c.general, dist: c.dist, small: c.small,
+    total: c.members === null ? 1 : c.members }; },   // 1-4 members stay hidden: 1 only makes cnt() print "<5"
+  journeyFrom(c) { return c.mine ? { stage: c.mine.stage, outcome: c.mine.outcome, since: c.mine.since, sync: !!c.mine.sync } : null; },
+  apply(c) { const o = cohortCloud.oppFrom(c), i = S.opps.findIndex(x => x.id === o.id); if (i < 0) S.opps.push(o); else S.opps[i] = o;
+    const j = cohortCloud.journeyFrom(c); if (j) S.journey[o.id] = j; else delete S.journey[o.id]; },
+  mergePosts(list) {
+    for (const sp of list) {
+      const old = S.posts.find(x => x.id === sp.id), p = { ...sp, cloud: true, hidden: old?.hidden || false, comments: sp.comments?.length ? sp.comments : (old?.comments || []) };
+      if (old) Object.assign(old, p); else S.posts.push(p);
+    }
+  },
+  async load(force) {
+    cohortCloud.syncOwner();
+    const st = cohortCloud.st;
+    if (!cohortCloud.live() || !AUTH_SERVICE.user || !S.account || st.busy || (!force && st.at && Date.now() - st.at < 20000)) return;
+    const s0 = cohortCloud.st; s0.busy = true; s0.at = Date.now(); const rev = AUTH_SERVICE.revision; let changed = false;
+    try {
+      const [me, cohorts] = await Promise.all([cohortCloud.rpc('community_me'), cohortCloud.rpc('cohorts_list')]);
+      const ready = me && me.alias && S.account.eligible;
+      const home = ready ? await cohortCloud.rpc('feed', { p_scope: 'home', p_limit: 50 }) : [];
+      if (rev === AUTH_SERVICE.revision) {
+        const sig = JSON.stringify([me, cohorts, home]);
+        S.me = cohortCloud.meFrom(me); if (S.me) S.dm.receipts = S.me.readReceipts;
+        S.opps = []; S.journey = {}; (cohorts || []).forEach(cohortCloud.apply); cohortCloud.mergePosts(home || []);
+        changed = sig !== s0.sig || !s0.loaded; s0.sig = sig; s0.loaded = true; s0.failed = false;
+      }
+    } catch { if (!s0.loaded) { s0.failed = true; changed = true; } }
+    s0.busy = false;
+    if (rev !== AUTH_SERVICE.revision) return;
+    if (changed) render();
+    if (s0.loaded && S.me && S.account?.eligible) { dmCloud.subscribe(); dmCloud.refresh(); }
+  },
+  async fetch(key, args) {
+    const s = cohortCloud.seen[key];
+    if (!cohortCloud.live() || !S.me || (s && (s.busy || Date.now() - s.at < 20000))) return;
+    const e = cohortCloud.seen[key] = { at: Date.now(), busy: true, sig: s?.sig || '' }; const rev = AUTH_SERVICE.revision; let changed = false;
+    try {
+      if (key.startsWith('post:')) {
+        const p = await cohortCloud.rpc('post_get', { p_post: key.slice(5) }), sig = JSON.stringify(p);
+        if (rev === AUTH_SERVICE.revision && sig !== e.sig) { e.sig = sig; if (p) cohortCloud.mergePosts([p]); else cohortCloud.missing[key.slice(5)] = true; changed = true; }
+      } else {
+        const rows = await cohortCloud.rpc('feed', args), sig = JSON.stringify(rows);
+        if (rev === AUTH_SERVICE.revision && sig !== e.sig) { e.sig = sig; cohortCloud.mergePosts(rows || []); changed = true; }
+      }
+    } catch { /* keep what is on screen; retried after the back-off */ }
+    e.busy = false; if (changed) render();
+  },
+  need(r) {
+    if (r.v === 'home') cohortCloud.load();
+    else if (r.v === 'room') cohortCloud.fetch('c:' + r.id, { p_scope: 'cohort', p_cohort: r.id, p_limit: 50 });
+    else if (r.v === 'saved') cohortCloud.fetch('saved', { p_scope: 'saved', p_limit: 50 });
+    else if (r.v === 'me') cohortCloud.fetch('mine', { p_scope: 'mine', p_limit: 50 });
+    else if (r.v === 'post') cohortCloud.fetch('post:' + r.id);
+    else if (r.v === 'messages') { dmCloud.refresh(); if (r.id) dmCloud.thread(r.id).then(ch => ch && dmCloud.paint()); }
+  },
+  async confirmEligibility() {
+    const { error } = await AUTH_SERVICE.client.rpc('confirm_eligibility', { p_adult: true, p_guidelines: true });
+    if (error) throw new Error('Unable to confirm. Please verify your email and try again.');
+    AUTH_SERVICE.profile = await authLoadProfile(AUTH_SERVICE.user); authMirrorProfile();
+    if (!S.account?.eligible) throw new Error('Unable to confirm. Please try again.');
+  },
+  async onboard(alias, picks) {
+    await cohortCloud.rpc('community_profile_create', { p_alias: alias });
+    for (const [id, stage] of Object.entries(picks)) { try { await cohortCloud.rpc('cohort_join', { p_cohort: id, p_stage: stage }); } catch { /* one failed join should not undo the name */ } }
+    await cohortCloud.load(true);
+  },
+  async call(fn) { try { return await fn(); } catch (e) { toast(hubMsg(e), 'alert'); } },
+  async writeJourney(name, args) {
+    return cohortCloud.call(async () => {
+      const cohort = await cohortCloud.rpc(name, args);
+      if (cohort?.id) cohortCloud.apply(cohort);
+      else if (name === 'cohort_leave') delete S.journey[args.p_cohort];
+      render();
+      return true;
+    });
+  },
+  api: {
+    joinCohort(id, stage = 0) { return cohortCloud.writeJourney('cohort_join', { p_cohort: id, p_stage: stage }); },
+    leaveCohort(id) { return cohortCloud.writeJourney('cohort_leave', { p_cohort: id }); },
+    setStage(id, stage) { return cohortCloud.writeJourney('cohort_set_stage', { p_cohort: id, p_stage: stage }); },
+    setOutcome(id, outcome) { return cohortCloud.writeJourney('cohort_set_outcome', { p_cohort: id, p_outcome: outcome }); }
+  },
+  actions: {
+    'react': (a, e) => { e.stopPropagation(); const p = post(a.dataset.id), k = a.dataset.k; if (!p || (k === 'been' && !canBeen(p) && !p.mine.been)) return;
+      return cohortCloud.call(async () => { const r = await cohortCloud.rpc('post_react', { p_post: p.id, p_kind: k, p_on: !p.mine[k] }); cohortCloud.mergePosts([r]); reactFX(a, p.mine[k], p.reactions[k]); }); },
+    'help-c': a => { const p = post(route().id), c = p && findC(p.comments, a.dataset.id); if (!c) return;
+      return cohortCloud.call(async () => { const r = await cohortCloud.rpc('reply_helped', { p_reply: c.id, p_on: !c.myHelped }); c.helped = r.helped; c.myHelped = r.myHelped; reactFX(a, c.myHelped, c.helped); }); },
+    'save': (a, e) => { e.stopPropagation(); UI.menu = null; const p = post(a.dataset.id); if (!p) return;
+      return cohortCloud.call(async () => { await cohortCloud.rpc('post_save', { p_post: p.id, p_on: !p.saved }); p.saved = !p.saved; toast(p.saved ? 'Saved' : 'Removed from saved', 'save'); render(); }); },
+    'hide': a => { UI.menu = null; const p = post(a.dataset.id); if (!p) return;
+      return cohortCloud.call(async () => { await cohortCloud.rpc('post_hide', { p_post: p.id }); p.hidden = true; toast('Post hidden', 'eyeOff'); if (route().v === 'post') nav('#/cohorts'); else render(); }); },
+    'delete': a => { UI.menu = null; render(); confirmModal({ title: 'Delete this post?', body: 'Replies will be removed too.', ok: 'Delete', danger: true }, () =>
+      cohortCloud.call(async () => { await cohortCloud.rpc('post_delete', { p_post: a.dataset.id }); S.posts = S.posts.filter(x => x.id !== a.dataset.id); toast('Deleted', 'trash'); nav('#/cohorts'); })); },
+    'quick-join': (a, e) => { e.stopPropagation(); const id = a.dataset.id;
+      return cohortCloud.call(async () => { cohortCloud.apply(await cohortCloud.rpc('cohort_join', { p_cohort: id, p_stage: 0 })); toast('Joined ' + opp(id).name + '. Set your stage inside.', 'check'); nav('#/cohorts/c/' + id); }); },
+    'join': a => { const id = a.dataset.id, s = +($('#joinStage')?.value || 0);
+      return cohortCloud.call(async () => { cohortCloud.apply(await cohortCloud.rpc('cohort_join', { p_cohort: id, p_stage: s })); toast('Joined at ' + stageName(opp(id), s), 'check'); render(); }); },
+    'leave': a => confirmModal({ title: 'Leave this cohort?', body: 'Your posts stay. Your stage is removed from the counts.', ok: 'Leave' }, () =>
+      cohortCloud.call(async () => { await cohortCloud.rpc('cohort_leave', { p_cohort: a.dataset.id }); delete S.journey[a.dataset.id]; toast('Left cohort'); render(); cohortCloud.load(true); })),
+    'stage': a => { const id = a.dataset.id, s = +a.dataset.s, o = opp(id), prev = myStage(id); if (s === prev) return;
+      return cohortCloud.call(async () => { cohortCloud.apply(await cohortCloud.rpc('cohort_set_stage', { p_cohort: id, p_stage: s }));
+        if (s > prev) { const tips = S.posts.filter(p => p.cohort === id && p.stage > s).length; toast(`Moved to ${stageName(o, s)}` + (tips ? `. ${tips} post${tips > 1 ? 's' : ''} from people ahead` : ''), 'up'); } else toast('Stage updated'); render(); }); },
+    'outcome': a => cohortCloud.call(async () => { cohortCloud.apply(await cohortCloud.rpc('cohort_set_outcome', { p_cohort: a.dataset.id, p_outcome: a.dataset.o || null }));
+      if (a.dataset.o === 'passed') toast('Congratulations! Your advice here now carries the Proven mark.', 'award'); render(); }),
+    'adult-ok': () => { if (!$('#adA').checked || !$('#adR').checked) { $('#adErr').textContent = !$('#adA').checked ? 'Cohorts is only for people aged 18 and over.' : 'Please agree to the Community Guidelines.'; return; }
+      return cohortCloud.confirmEligibility().then(() => { closeModal(); render(); }, err => { $('#adErr').textContent = hubMsg(err); }); }
+  },
+  forms: {
+    post: f => { const title = $('#pTitle').value.trim(); if (!title) return; const btn = $('#pGo'); btn.disabled = true;
+      return cohortCloud.rpc('post_create', { p_cohort: $('#pCohort').value, p_kind: $('#pKind').value, p_title: title, p_body: $('#pBody').value.trim(), p_anon: $('#pAnon').checked }).then(p => {
+        cohortCloud.mergePosts([p]); closeModal(); toast('Posted to ' + opp(p.cohort).name, 'check'); nav('#/cohorts/post/' + p.id); window.scrollTo({ top: 0 });
+      }, err => { btn.disabled = false; toast(hubMsg(err), 'alert'); }); },
+    cohort: () => {
+      const name = $('#nName').value.trim(), org = $('#nOrg').value.trim(), dl = fromDateInput($('#nDate').value);
+      if (name.length < 3) return void ($('#nErr').textContent = 'Add the opportunity name (at least 3 characters).');
+      if (!org) return void ($('#nErr').textContent = 'Add the organisation or institution.');
+      if (!dl) return void ($('#nErr').textContent = 'Pick a deadline date.');
+      const dup = S.opps.find(o => !o.general && o.name.toLowerCase() === name.toLowerCase() && o.org.toLowerCase() === org.toLowerCase());
+      if (dup) { closeModal(); toast('That cohort already exists'); nav('#/cohorts/c/' + dup.id); return; }
+      return cohortCloud.rpc('cohort_create', { p_type: $('#nType').value, p_name: name, p_org: org, p_cycle: $('#nCycle').value.trim() || '-', p_deadline: new Date(dl).toISOString() })
+        .then(async c => { cohortCloud.apply(c); cohortCloud.apply(await cohortCloud.rpc('cohort_join', { p_cohort: c.id, p_stage: 0 })); closeModal(); toast('Cohort created', 'check'); nav('#/cohorts/c/' + c.id); })
+        .catch(err => { const error = $('#nErr'); if (error) error.textContent = hubMsg(err); else toast(hubMsg(err), 'alert'); }); },
+    comment: f => {
+      const ta = f.querySelector('textarea'), body = ta.value.trim(); if (!body) { ta.focus(); toast('Write something first'); return; }
+      const p = post(route().id); if (!p) return; const parent = f.dataset.form === 'reply' ? f.dataset.id : null;
+      return cohortCloud.call(async () => { const c = await cohortCloud.rpc('reply_create', { p_post: p.id, p_parent: parent, p_body: body });
+        (parent ? findC(p.comments, parent).replies : p.comments).push(c); p.commentCount = (p.commentCount || 0) + 1; UI.replyTo = null; UI.fresh = c.id; render(); }); },
+    report: async f => { const why = f.querySelector('input[name="why"]:checked')?.value, blk = $('#rpBlock')?.checked, ctx = reportCtx;
+      if (ctx.kind !== 'post') { if (!await dm.report(ctx, why)) return; closeModal(); toast('Report sent. Thanks for keeping Cohorts safe.', 'shield');
+        if (blk && ctx.alias) { if (!await dm.block(ctx.alias)) return; if (route().v === 'messages') nav('#/messages'); else render(); } return; }
+      return cohortCloud.call(async () => { await cohortCloud.rpc('report_create', { p_kind: 'post', p_target: ctx.id, p_reason: why || 'Something else' });
+        closeModal(); toast('Report sent. Thanks for keeping Cohorts safe.', 'shield'); }); },
+    'alias-change': f => {
+      const v = f.alias.value.trim(), r = aliasCheck(v);
+      if (!r.ok || r.same) { $('#alMsg').innerHTML = aliasMsgHTML(r.same ? { ok: false, msg: 'Choose a new name.' } : r); f.alias.focus(); return; }
+      const old = S.me.alias, h = S.me.history || [];
+      return cohortRpcAlias(v).then(m => { S.me = cohortCloud.meFrom(m) || S.me; S.me.history = [...h, { alias: old, from: S.me.aliasSince || S.me.joined, to: now() }]; closeModal(); toast(`${old} is now ${v}`, 'sparkle'); render(); },
+        err => { $('#alMsg').innerHTML = aliasMsgHTML({ ok: false, msg: hubMsg(err) }); });
+    }
+  },
+  changes: {
+    'c-sync': el => { const id = el.dataset.id, on = el.checked;
+      return cohortCloud.call(async () => { await cohortCloud.rpc('cohort_set_sync', { p_cohort: id, p_on: on }); if (S.journey[id]) S.journey[id].sync = on; toast(on ? 'Stage will follow your tracker' : 'Stage sync off', 'refresh'); }); }
+  },
+  /* Called once from guardUnavailableServices(): swap the data-changing handlers for the server-backed ones. */
+  install() { Object.assign(api, cohortCloud.api, dmCloud.api); Object.assign(dm, dmCloud.methods); Object.assign(ACTIONS, cohortCloud.actions, dmCloud.actions); Object.assign(CHANGES, cohortCloud.changes);
+    if (!dmCloud.timer) dmCloud.timer = setInterval(() => { if (document.visibilityState === 'visible') dmCloud.refresh(); }, 20000);   // safety net if Realtime is unavailable
+    FORMS.post = cohortCloud.forms.post; FORMS.cohort = cohortCloud.forms.cohort; FORMS.comment = FORMS.reply = cohortCloud.forms.comment; FORMS.report = cohortCloud.forms.report; FORMS['alias-change'] = cohortCloud.forms['alias-change']; }
+};
+
+/* Live message writes update the screen after server acknowledgement.
+   Realtime signals a change, then the browser refetches through the same RPCs. */
+const dmCloud = {
+  chan: null, timer: null, busy: false, loaded: false, failed: false, sending: new Set(), th: {}, prof: {},
+  rpc: (n, a) => cohortCloud.rpc(n, a),
+  paint() { const r = route(); if (r.v === 'messages') dmRefresh(); else renderShell(r); },
+  async write(name, args, apply) {
+    try {
+      const result = await dmCloud.rpc(name, args);
+      if (apply) apply(result);
+      return true;
+    } catch (error) { dmCloud.fail(error); return false; }
+  },
+  removeLocal(id) { S.dm.convs = S.dm.convs.filter(c => c.id !== id); },
+  pidOf(alias) {
+    const c = S.dm.convs.find(x => x.peer === alias); if (c?.pid) return c.pid;
+    let found = null; const walk = l => l.forEach(x => { if (!found && x.alias === alias && x.pid) found = x.pid; walk(x.replies || []); });
+    S.posts.forEach(p => { if (!found && p.alias === alias && p.pid) found = p.pid; walk(p.comments); }); return found;
+  },
+  mergeConvs(rows, prune) {
+    for (const r of rows) {
+      const old = S.dm.convs.find(c => c.id === r.id), c = { ...r, cloud: true, shareOk: old?.shareOk };
+      if (old) {
+        const same = old.full && r.messages.length && old.messages.length && old.messages[old.messages.length - 1].id === r.messages[0].id;
+        if (same) { c.messages = old.messages; c.full = old.full; }
+        Object.assign(old, c);
+      } else S.dm.convs.push(c);
+    }
+    if (prune) { const ids = new Set(rows.map(r => r.id)); S.dm.convs = S.dm.convs.filter(c => ids.has(c.id)); }
+  },
+  async refresh() {
+    if (!cohortCloud.live() || !S.me || !S.account?.eligible || dmCloud.busy) return;
+    dmCloud.busy = true; const rev = AUTH_SERVICE.revision;
+    try {
+      const [rows, blocked] = await Promise.all([dmCloud.rpc('dm_list'), dmCloud.rpc('dm_blocked')]);
+      if (rev !== AUTH_SERVICE.revision) return;
+      const first = !dmCloud.loaded;
+      const active = curConv();
+      const previousStatus = active?.status;
+      const sig = JSON.stringify([rows, blocked]), changed = first || sig !== dmCloud.sig;
+      dmCloud.sig = sig;
+      dmCloud.loaded = true;
+      dmCloud.failed = false;
+      if (changed) {
+        S.dm.blocked = blocked.map(b => b.alias);
+        S.dm.blockedPid = Object.fromEntries(blocked.map(b => [b.alias, b.pid]));
+        dmCloud.mergeConvs(rows, true);
+      }
+      if (route().v === 'messages' && (first || previousStatus !== curConv()?.status)) render();
+      const r = route(); let t = false; if (r.v === 'messages' && r.id) t = await dmCloud.thread(r.id, changed);
+      if (rev === AUTH_SERVICE.revision && (changed || t)) dmCloud.paint();
+    } catch {
+      if (rev === AUTH_SERVICE.revision && !dmCloud.loaded && !dmCloud.failed) {
+        dmCloud.failed = true;
+        if (route().v === 'messages') render();
+      }
+    } finally { dmCloud.busy = false; }
+  },
+  async thread(id, force) {
+    const c = dm.conv(id), t = dmCloud.th[id]; if (!c || !cohortCloud.live() || (t && (t.busy || (!force && Date.now() - t.at < 4000)))) return false;
+    const e = dmCloud.th[id] = { at: Date.now(), busy: true, sig: t?.sig || '' }; let changed = false;
+    try {
+      const r = await dmCloud.rpc('dm_messages', { p_conversation: id }), sig = JSON.stringify(r);
+      if (sig !== e.sig) {
+        e.sig = sig; Object.assign(c, { messages: r.messages, full: true, unread: r.unread, status: r.status, muted: r.muted, context: r.context }); changed = true;
+        for (const m of r.messages) if (m.shared && !post(m.shared)) { try { const p = await dmCloud.rpc('post_get', { p_post: m.shared }); if (p) cohortCloud.mergePosts([p]); } catch { /* shows "no longer available" */ } }
+        if (c.pid && !dmCloud.prof[c.peer]) { try { const p = await dmCloud.rpc('public_profile', { p_public_id: c.pid }); if (p) dmCloud.prof[c.peer] = { helped: p.helped, proven: p.proven, acceptsDMs: p.acceptsDMs, cohorts: p.cohorts }; } catch { /* local guess stays */ } }
+      }
+    } catch { /* keep what is on screen */ }
+    e.busy = false; return changed;
+  },
+  async start(alias) {
+    const pid = dmCloud.pidOf(alias); if (!pid) { toast('Can\'t message ' + alias, 'lock'); return null; }
+    try { const r = await dmCloud.rpc('dm_start', { p_public_id: pid }); dmCloud.mergeConvs([r]); return dm.byPeer(alias); }
+    catch (e) { toast(hubMsg(e), 'lock'); return null; }
+  },
+  subscribe() {
+    const c = hubCloud.client(), uid = AUTH_SERVICE.user?.id; if (!c || !uid || dmCloud.chan?.uid === uid) return;
+    dmCloud.unsubscribe();
+    try { c.realtime.setAuth(); const ch = c.channel('dm:' + uid, { config: { private: true } });
+      ch.on('broadcast', { event: 'dm' }, () => dmCloud.refresh()).subscribe(); dmCloud.chan = { ch, uid }; } catch { /* the 20 s tick still keeps things fresh */ }
+  },
+  unsubscribe() { try { if (dmCloud.chan) hubCloud.client()?.removeChannel(dmCloud.chan.ch); } catch { /* ignore */ } dmCloud.chan = null; },
+  fail(err, id) { toast(hubMsg(err), 'alert'); if (id) dmCloud.thread(id, true).then(() => dmCloud.paint()); else dmCloud.refresh(); },
+  methods: {
+    unread: c => c.status === 'request_out' ? 0 : c.unread || 0,
+    start: () => null,   // starting needs the server: see ACTIONS 'dm-start'
+    canStart(alias) {
+      if (!S.me || alias === S.me.alias || alias === 'Anonymous') return { ok: false, why: 'Not available' };
+      if (S.dm.blocked.includes(alias)) return { ok: false, why: 'Blocked' };
+      if (!dmCloud.pidOf(alias) && !dm.byPeer(alias)) return { ok: false, why: 'Not available' };
+      const P = api.getPublicProfile(alias); if (!P.acceptsDMs) return { ok: false, why: 'Not accepting messages' };
+      const sh = dm.shared(alias); return { ok: true, request: !sh.length, context: sh[0] || null };
+    },
+    async send(id, body, extra = {}) {
+      const c = dm.conv(id);
+      if (!c || dmCloud.sending.has(id)) return null;
+      dmCloud.sending.add(id);
+      try {
+        const message = await dmCloud.rpc('dm_send', { p_conversation: id, p_body: body, p_reply_to: extra.replyTo || null, p_shared_post: extra.shared || null });
+        const current = dm.conv(id);
+        if (current && !current.messages.some(m => m.id === message.id)) current.messages.push(message);
+        return message;
+      } catch (error) { dmCloud.fail(error); return null; }
+      finally { dmCloud.sending.delete(id); }
+    },
+    edit(id, mid, body) {
+      return dmCloud.write('dm_edit', { p_message: mid, p_body: body }, message => {
+        const current = dm.conv(id)?.messages.find(m => m.id === mid);
+        if (current) Object.assign(current, message);
+      });
+    },
+    unsend(id, mid) {
+      return dmCloud.write('dm_unsend', { p_message: mid }, message => {
+        const current = dm.conv(id)?.messages.find(m => m.id === mid);
+        if (current) Object.assign(current, message);
+      });
+    },
+    async react(id, mid, key) {
+      const message = dm.conv(id)?.messages.find(m => m.id === mid);
+      if (!message) return false;
+      const on = !(message.reactions[key] || []).includes('@me');
+      const saved = await dmCloud.write('dm_react', { p_message: mid, p_kind: on ? key : null }, result => {
+        const current = dm.conv(id)?.messages.find(m => m.id === mid);
+        if (current) current.reactions = result.reactions;
+      });
+      return saved && on;
+    },
+    markRead(id) {
+      const c = dm.conv(id);
+      if (!c) return;
+      c.lastReadAt = now();
+      c.unread = 0;
+      dmCloud.rpc('dm_read', { p_conversation: id }).catch(() => { /* retry on refresh */ });
+    },
+    accept(id) {
+      return dmCloud.write('dm_accept', { p_conversation: id }, result => dmCloud.mergeConvs([result]));
+    },
+    decline(id) {
+      return dmCloud.write('dm_decline', { p_conversation: id }, () => dmCloud.removeLocal(id));
+    },
+    block(alias) {
+      const pid = dm.byPeer(alias)?.pid || dmCloud.pidOf(alias);
+      if (!pid) return false;
+      return dmCloud.write('dm_block', { p_public_id: pid }, () => {
+        if (!S.dm.blocked.includes(alias)) S.dm.blocked.push(alias);
+        (S.dm.blockedPid ||= {})[alias] = pid;
+        S.dm.convs = S.dm.convs.filter(c => c.peer !== alias);
+      });
+    },
+    unblock(alias) {
+      const pid = S.dm.blockedPid?.[alias];
+      if (!pid) return false;
+      return dmCloud.write('dm_unblock', { p_public_id: pid }, () => {
+        S.dm.blocked = S.dm.blocked.filter(a => a !== alias);
+        delete S.dm.blockedPid[alias];
+      });
+    },
+    mute(id) {
+      return dmCloud.write('dm_mute', { p_conversation: id }, muted => {
+        const c = dm.conv(id);
+        if (c) c.muted = muted;
+      });
+    },
+    remove(id) {
+      return dmCloud.write('dm_delete', { p_conversation: id }, () => dmCloud.removeLocal(id));
+    },
+    report(ctx, reason) {
+      return dmCloud.write('dm_report', { p_conversation: ctx.conv, p_message: ctx.msg || null, p_reason: reason || 'Something else' });
+    }
+  },
+  api: {
+    setDmPref(v) { return dmCloud.write('dm_settings', { p_dm_pref: v, p_read_receipts: null }, () => { S.me.dmPref = v; }); },
+    getPublicProfile(alias) { return { ...baseProfile(alias), acceptsDMs: true, ...(dmCloud.prof[alias] || {}) }; }
+  },
+  actions: {
+    'dm-start': a => dmCloud.open(a.dataset.alias), 'dm-open': a => dmCloud.open(a.dataset.alias),
+    'share-pick': async a => { const alias = a.dataset.alias; if (!dm.byPeer(alias) && !await dmCloud.start(alias)) return; sendShared(alias); },
+    'profile': async (a, e) => { e.stopPropagation(); UI.dmMenu = false; const alias = a.dataset.alias; if (!alias || alias === '@me') return; const pid = dmCloud.pidOf(alias);
+      if (pid) await cohortCloud.call(async () => { const p = await dmCloud.rpc('public_profile', { p_public_id: pid }); if (p) dmCloud.prof[alias] = { helped: p.helped, proven: p.proven, acceptsDMs: p.acceptsDMs, cohorts: p.cohorts }; });
+      profileSheet(alias); },
+    'dm-receipts': async a => {
+      const on = !S.dm.receipts;
+      if (!await dmCloud.write('dm_settings', { p_dm_pref: null, p_read_receipts: on })) return;
+      S.dm.receipts = on;
+      a.setAttribute('aria-checked', on);
+      toast(on ? 'Read receipts on' : 'Read receipts off');
+    }
+  },
+  async open(alias) { if (!dm.byPeer(alias) && !await dmCloud.start(alias)) return; openConv(alias); }
+};
+const cohortRpcAlias = alias => cohortCloud.rpc('alias_change', { p_alias: alias });
 
 /* =====================================================================
    SIMULATION (demo only) — DELETE when Supabase Realtime is wired
@@ -725,11 +1127,11 @@ function cohortTick() {
    ACTIONS
    ===================================================================== */
 const curConv = () => { const r = route(); return r.v === 'messages' && r.id ? dm.conv(r.id) : null; };
-function sendShared(alias) {
+async function sendShared(alias) {
   const c = dm.byPeer(alias) || dm.start(alias); if (!c) { toast('Can\'t message ' + alias, 'lock'); return; }
   if (c.status === 'request_out' && c.messages.some(m => m.from === '@me')) { toast('Wait for ' + alias + ' to accept your request', 'clock'); return; }
   if (c.status === 'request_in') { toast('Accept ' + alias + '\'s request first', 'inbox'); return; }
-  const m = dm.send(c.id, '', { shared: sharePost }); UI.dmFresh = m.id; closeModal(); toast('Sent to ' + alias, 'send');
+  const m = await dm.send(c.id, '', { shared: sharePost }); if (!m) return; UI.dmFresh = m.id; closeModal(); toast('Sent to ' + alias, 'send');
   if (CONFIG.demo) { if (c.status === 'request_out') simRequest(c.id); else simPeer(c.id); }
   if (route().v === 'messages') dmRefresh(); else renderShell(route());
 }
@@ -755,27 +1157,27 @@ Object.assign(ACTIONS, {
   'dm-start': a => openConv(a.dataset.alias), 'dm-open': a => openConv(a.dataset.alias),
   'dm-tab': reRender(a => { UI.dmTab = a.dataset.t; }),
   'dm-sel': a => { UI.dmSel = UI.dmSel === a.dataset.id ? null : a.dataset.id; dmRefresh(); },
-  'dm-react': a => { const c = curConv(), on = dm.react(c.id, a.dataset.id, a.dataset.k); UI.dmSel = null; dmRefresh(); if (on && a.dataset.k === 'heart') dmBurst(a.dataset.id); },
+  'dm-react': async a => { const c = curConv(), on = await dm.react(c.id, a.dataset.id, a.dataset.k); UI.dmSel = null; dmRefresh(); if (on && a.dataset.k === 'heart') dmBurst(a.dataset.id); },
   'dm-reply': a => { UI.dmReply = a.dataset.id; UI.dmEdit = null; UI.dmSel = null; dmRefresh(); $('#dmBox')?.focus(); },
   'dm-copy': a => { const m = curConv().messages.find(x => x.id === a.dataset.id); UI.dmSel = null; dmRefresh();
     (navigator.clipboard ? navigator.clipboard.writeText(m.body) : Promise.reject()).then(() => toast('Copied', 'copy'), () => toast('Copy not available')); },
   'dm-edit': a => { const m = curConv().messages.find(x => x.id === a.dataset.id); UI.dmEdit = a.dataset.id; UI.dmReply = null; UI.dmSel = null; dmRefresh(); const ta = $('#dmBox'); if (ta) { ta.value = m.body; grow(ta); ta.focus(); } },
-  'dm-unsend': a => { const c = curConv(); UI.dmSel = null; confirmModal({ title: 'Unsend message?', body: `It will be removed for you and ${esc(c.peer)}.`, ok: 'Unsend', danger: true }, () => { dm.unsend(c.id, a.dataset.id); dmRefresh(); toast('Message unsent', 'undo'); }); },
+  'dm-unsend': a => { const c = curConv(); UI.dmSel = null; confirmModal({ title: 'Unsend message?', body: `It will be removed for you and ${esc(c.peer)}.`, ok: 'Unsend', danger: true }, async () => { if (await dm.unsend(c.id, a.dataset.id) === false) return; dmRefresh(); toast('Message unsent', 'undo'); }); },
   'dm-report-msg': a => { const c = curConv(); UI.dmSel = null; reportModal({ kind: 'message', label: 'message', alias: c.peer, conv: c.id, msg: a.dataset.id }); },
   'dm-cancel-ctx': () => { const c = curConv(), was = UI.dmEdit; UI.dmReply = null; UI.dmEdit = null; dmRefresh(); if (was) { const ta = $('#dmBox'); ta.value = UI.drafts[c.id] || ''; grow(ta); } },
   'dm-menu': (a, e) => { e.stopPropagation(); const c = curConv(); UI.dmMenu = !UI.dmMenu; const h = a.closest('.more-menu'); h.querySelector('.dd')?.remove(); if (UI.dmMenu) h.insertAdjacentHTML('beforeend', dmMenuHTML(c)); },
-  'dm-mute': () => { const c = curConv(); UI.dmMenu = false; toast(dm.mute(c.id) ? `Muted ${c.peer}` : `Unmuted ${c.peer}`, c.muted ? 'bellOff' : 'bell'); $('.dt-head .dd')?.remove(); dmRefresh(); },
+  'dm-mute': async () => { const c = curConv(); UI.dmMenu = false; const result = await dm.mute(c.id); if (!CONFIG.demo && !result) return; toast(c.muted ? `Muted ${c.peer}` : `Unmuted ${c.peer}`, c.muted ? 'bellOff' : 'bell'); $('.dt-head .dd')?.remove(); dmRefresh(); },
   'dm-report': () => { const c = curConv(); UI.dmMenu = false; reportModal({ kind: 'conversation', label: c.peer, alias: c.peer, conv: c.id }); },
-  'dm-block': () => { const c = curConv(), al = c.peer; UI.dmMenu = false; confirmModal({ title: `Block ${al}?`, body: 'They won\'t be able to message you or see that you blocked them. You can unblock in Profile.', ok: 'Block', danger: true }, () => { dm.block(al); toast(`Blocked ${al}`, 'block'); nav('#/messages'); }); },
-  'dm-delete': () => { const c = curConv(); UI.dmMenu = false; confirmModal({ title: 'Delete conversation?', body: 'This removes it for you only.', ok: 'Delete', danger: true }, () => { dm.remove(c.id); toast('Conversation deleted', 'trash'); nav('#/messages'); }); },
-  'dm-accept': () => { const c = curConv(); dm.accept(c.id); UI.dmTab = 'chats'; toast(`You can now chat with ${c.peer}`, 'check'); render(); },
-  'dm-decline': () => { dm.decline(curConv().id); toast('Request declined'); nav('#/messages'); },
+  'dm-block': () => { const c = curConv(), al = c.peer; UI.dmMenu = false; confirmModal({ title: `Block ${al}?`, body: 'They won\'t be able to message you or see that you blocked them. You can unblock in Profile.', ok: 'Block', danger: true }, async () => { if (await dm.block(al) === false) return; toast(`Blocked ${al}`, 'block'); nav('#/messages'); }); },
+  'dm-delete': () => { const c = curConv(); UI.dmMenu = false; confirmModal({ title: 'Delete conversation?', body: 'This removes it for you only.', ok: 'Delete', danger: true }, async () => { if (await dm.remove(c.id) === false) return; toast('Conversation deleted', 'trash'); nav('#/messages'); }); },
+  'dm-accept': async () => { const c = curConv(); if (await dm.accept(c.id) === false) return; UI.dmTab = 'chats'; toast(`You can now chat with ${c.peer}`, 'check'); render(); },
+  'dm-decline': async () => { if (await dm.decline(curConv().id) === false) return; toast('Request declined'); nav('#/messages'); },
   'dm-warn-send': () => { const c = curConv(); if (c) c.shareOk = true; if ($('#dmNoRemind')?.checked) S.dm.shareReminder = false; persist(); UI.dmWarnOk = true; submitForm($('[data-form="dm"]')); },
   'dm-warn-edit': () => { $('#dmWarn').innerHTML = ''; $('#dmBox').focus(); },
-  'dm-pref': reRender(a => { api.setDmPref(a.dataset.v); toast('Message settings saved', 'check'); }),
+  'dm-pref': async a => { if (await api.setDmPref(a.dataset.v) === false) return; toast('Message settings saved', 'check'); render(); },
   'dm-share-remind': a => { S.dm.shareReminder = S.dm.shareReminder === false; persist(); a.setAttribute('aria-checked', S.dm.shareReminder); toast(S.dm.shareReminder ? 'Reminder on' : 'Reminder off'); },
   'dm-receipts': a => { S.dm.receipts = !S.dm.receipts; persist(); a.setAttribute('aria-checked', S.dm.receipts); toast(S.dm.receipts ? 'Read receipts on' : 'Read receipts off'); },
-  'unblock': reRender(a => { dm.unblock(a.dataset.alias); toast('Unblocked ' + a.dataset.alias); }),
+  'unblock': async a => { if (await dm.unblock(a.dataset.alias) === false) return; toast('Unblocked ' + a.dataset.alias); render(); },
   'share-dm': (a, e) => { e.stopPropagation(); UI.menu = null; shareModal(a.dataset.id); },
   'share-pick': a => sendShared(a.dataset.alias),
   /* posts */
@@ -810,15 +1212,33 @@ Object.assign(ACTIONS, {
   'focus-comment': () => { const b = $('#cBox'); if (b) b.focus(); else toast('Join this cohort to comment', 'lock'); },
   'realias': a => { const old = S.me.alias; rollAliasUI(a, '#meAlias', '#meAv', f => { api.setAlias(f); toast(old + ' is now ' + f, 'sparkle'); setTimeout(render, 700); }); }
 });
-FORMS.dm = () => {
+FORMS.dm = async f => {
   const c = curConv(), ta = $('#dmBox'); if (!c || !ta) return; const body = ta.value.trim(); if (!body) return;
   if (!UI.dmWarnOk && S.dm.shareReminder !== false && !(c.shareOk)) { const hit = privacyHit(body);
     if (hit) { $('#dmWarn').innerHTML = `<div class="guard share" role="alert">${I.users}<div><b>Sharing ${hit} with ${esc(c.peer)}?</b><div class="sub">Great if you've built trust. Once sent, ${esc(c.peer)} can see it even if you unsend later.</div>
       <div class="acts"><button type="button" class="btn btn-primary btn-sm" data-action="dm-warn-send">Share</button><button type="button" class="btn btn-ghost btn-sm" data-action="dm-warn-edit">Edit</button>
       <label class="toggle" style="margin-left:auto"><input type="checkbox" id="dmNoRemind"> Don't remind me again</label></div></div></div>`; return; } }
   UI.dmWarnOk = false; $('#dmWarn').innerHTML = '';
-  if (UI.dmEdit) { dm.edit(c.id, UI.dmEdit, body); UI.dmEdit = null; ta.value = UI.drafts[c.id] = ''; grow(ta); dmRefresh(); toast('Message edited', 'edit'); return; }
-  const m = dm.send(c.id, body, UI.dmReply ? { replyTo: UI.dmReply } : {}); UI.dmReply = null; UI.drafts[c.id] = ''; ta.value = ''; grow(ta); UI.dmFresh = m.id;
+  if (f.dataset.sending) return;
+  f.dataset.sending = '1';
+  const editing = UI.dmEdit, reply = UI.dmReply;
+  let message;
+  try {
+    if (editing) {
+      if (await dm.edit(c.id, editing, body) === false) return;
+    } else {
+      message = await dm.send(c.id, body, reply ? { replyTo: reply } : {});
+      if (!message) return;
+    }
+  } finally { delete f.dataset.sending; }
+  if (UI.drafts[c.id]?.trim() === body) delete UI.drafts[c.id];
+  if (curConv()?.id !== c.id) return;
+  if (UI.dmEdit === editing) UI.dmEdit = null;
+  if (UI.dmReply === reply) UI.dmReply = null;
+  const boxNow = $('#dmBox');
+  if (boxNow?.value.trim() === body) { boxNow.value = ''; grow(boxNow); }
+  if (editing) { dmRefresh(); toast('Message edited', 'edit'); return; }
+  UI.dmFresh = message.id;
   if (c.status === 'request_out') { render(); if (CONFIG.demo) simRequest(c.id); } else { dmRefresh(); if (CONFIG.demo) simPeer(c.id); }
   const box = $('#dmMsgs'); if (box) box.scrollTop = box.scrollHeight; $('#dmBox')?.focus();
 };

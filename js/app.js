@@ -3,6 +3,7 @@
    ===================================================================== */
 
 function render() {
+  if (!CONFIG.demo) { cohortCloud.syncOwner(); hubCloud.syncOwner(); }
   const r = route();
   const authenticated = SESSION_ROUTING.isAuthenticated();
   const publicEntry = isRootEntry() && !authenticated;
@@ -95,7 +96,19 @@ window.addEventListener('hashchange', () => {
   render();
   if (r.v !== 'messages') window.scrollTo({ top: 0 });
 });
-window.addEventListener('storage', e => { if (e.key === STORE) { loadState(); render(); } });   // multi-tab sync
+window.addEventListener('storage', e => {
+  if (e.key !== STORE) return;
+  if (CONFIG.demo) { loadState(); render(); return; }
+  cohortCloud.syncOwner();
+  hubCloud.syncOwner();
+  // A Tracker update in another tab must not discard this tab's verified server state.
+  const { me, opps, posts, journey, dm, hubItems, hubSubs } = S;
+  loadState();
+  Object.assign(S, { me, opps, posts, journey, hubItems });
+  S.dm = { ...S.dm, ...dm, shareReminder: S.dm.shareReminder };
+  S.hubSubs.push(...hubSubs.filter(sub => sub.cloud));
+  render();
+});
 
 /* Shared-service seams remain unavailable until real server calls replace them.
    Guard registries as well as views: hidden buttons and direct hashes are not gates. */
@@ -107,7 +120,7 @@ function guardUnavailableServices() {
     || ['hub-submit', 'hub-withdraw', 'story-feature', 'sk-share', 'sl-share', 'sel-share', 'sv-feedback'].includes(k);
   for (const registry of [ACTIONS, FORMS, CHANGES, INPUTS]) {
     for (const k of Object.keys(registry)) {
-      if (needsService(k) && !['acct-mode', 'acct-signout'].includes(k) && !(authAvailable() && AUTH_ACCOUNT_KEYS.has(k)) && !(HUB_LIVE_KEYS.has(k) && hubCloud.client())) registry[k] = unavailable;
+      if (needsService(k) && !['acct-mode', 'acct-signout'].includes(k) && !(authAvailable() && AUTH_ACCOUNT_KEYS.has(k)) && !(HUB_LIVE_KEYS.has(k) && hubCloud.client()) && !(COHORT_LIVE_KEYS.has(k) && cohortCloud.live())) registry[k] = unavailable;
     }
   }
   // Direct data-layer invocation cannot produce a fake acknowledgement either.
@@ -115,13 +128,14 @@ function guardUnavailableServices() {
   Object.keys(api).forEach(k => { api[k] = reject; });
   for (const k of ['start', 'send', 'edit', 'unsend', 'react', 'markRead', 'accept',
     'decline', 'block', 'unblock', 'mute', 'remove', 'report']) dm[k] = reject;
+  if (cohortCloud.live()) cohortCloud.install();   // Cohorts: server-backed handlers replace the blocked ones
 }
 /* boot: resolve the SDK session before the first root routing decision. */
 loadState();
 authBoot().then(() => {
   guardUnavailableServices();
   render();
-  if (!CONFIG.demo) hubCloud.loadItems(true);
+  if (!CONFIG.demo) { hubCloud.loadItems(true); cohortCloud.load(true); }
   finishSplash();
   if (AUTH_SERVICE.recovery && authVerified()) openAccount('reset');
   if (CONFIG.demo) setInterval(cohortTick, 15000);

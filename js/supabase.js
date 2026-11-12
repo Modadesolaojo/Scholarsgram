@@ -47,6 +47,12 @@ async function authLoadProfile(user) {
 async function authRefresh(session) {
   if (AUTH_SERVICE.expectedUser !== (session?.user?.id || null)) {
     AUTH_SERVICE.expectedUser = session?.user?.id || null; ++AUTH_SERVICE.revision;
+    if (AUTH_SERVICE.user && AUTH_SERVICE.user.id !== AUTH_SERVICE.expectedUser) {
+      AUTH_SERVICE.user = null;
+      AUTH_SERVICE.profile = null;
+      S.account = null;
+      if (AUTH_SERVICE.ready) render();
+    }
   }
   const revision = AUTH_SERVICE.revision;
   if (!session) {
