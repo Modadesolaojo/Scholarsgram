@@ -91,10 +91,11 @@ function trackingSection(limit) {
     <div class="legend" style="margin:-4px 4px 16px">${STATUSES.map(([, l, c]) => `<span class="${c}"><i></i>${l}</span>`).join('')}</div>`;
 }
 /* ---------- production: every number comes from an admin_* function that checks is_admin() on the server ---------- */
-const ADM_LIVE_KEYS = new Set(['adm-refresh', 'adm-win', 'adm-modtab', 'adm-rep', 'adm-tcat', 'adm-tsort', 'adm-tsmall', 'adm-tq', 'adm-tcsv', 'adm-tohub', 'adm-cohort-delete', 'adm-cohort-del']);
+const ADM_LIVE_KEYS = new Set(['adm-refresh', 'adm-win', 'adm-modtab', 'adm-rep', 'adm-tcat', 'adm-tsort', 'adm-tsmall', 'adm-tq', 'adm-tcsv', 'adm-tohub', 'adm-cohort-delete', 'adm-cohort-del',
+  'fb-f', 'fb-status', 'fb-csv', 'fb-q', 'sv-feedback']);   // feedback: the Support form and the admin Feedback tab
 const admCloud = {
   d: null, tracking: null, cohorts: null, loaded: {}, at: {}, busy: {}, failed: {}, err: '',
-  needs: { overview: ['overview'], tracker: ['overview'], users: ['overview'], tracking: ['tracking'], cohorts: ['overview', 'cohorts'], moderation: ['reports', 'audit', 'cohorts'] },
+  needs: { overview: ['overview', 'feedback'], tracker: ['overview'], users: ['overview'], tracking: ['tracking'], cohorts: ['overview', 'cohorts'], moderation: ['reports', 'audit', 'cohorts'], feedback: ['feedback'] },
   ready: tab => (admCloud.needs[tab] || []).every(k => admCloud.loaded[k]),
   reset() { Object.assign(admCloud, { d: null, tracking: null, cohorts: null, loaded: {}, at: {}, busy: {}, failed: {}, err: '' }); },
   async fetch(k) {
@@ -103,6 +104,7 @@ const admCloud = {
     else if (k === 'tracking') admCloud.tracking = await rpc('admin_tracking');
     else if (k === 'cohorts') admCloud.cohorts = (await rpc('admin_cohorts')).map(c => ({ ...cohortCloud.oppFrom(c), posts: c.posts, fromHub: c.fromHub, members: c.members }));
     else if (k === 'reports') { const [o, c] = await Promise.all([rpc('admin_reports', { p_open: true }), rpc('admin_reports', { p_open: false })]); S.reports = [...o, ...c]; }
+    else if (k === 'feedback') S.feedback = await rpc('feedback_list', { p_limit: 1000 });
     else if (k === 'audit') S.audit = await rpc('admin_audit_list', { p_limit: 100 });
   },
   async load(tab, force) {
@@ -145,7 +147,7 @@ function renderAdmin(r) {
   const win = UI.admWin || 7;
   let html = '';
   if (!CONFIG.demo) {
-    if (['feedback', 'beta'].includes(tab)) { m.innerHTML = mt + head(ADMIN_TABS.find(t => t[0] === tab)[1], 'Not connected yet.') + `<section class="card"><p class="sub" style="margin:0">This section is not connected yet.</p></section>`; return; }
+    if (['beta'].includes(tab)) { m.innerHTML = mt + head(ADMIN_TABS.find(t => t[0] === tab)[1], 'Not connected yet.') + `<section class="card"><p class="sub" style="margin:0">This section is not connected yet.</p></section>`; return; }
     hubCloud.loadQueue();
     if (tab !== 'hub') {
       admCloud.load(tab);
@@ -319,7 +321,10 @@ function feedbackAdmin() {
 }
 Object.assign(CHANGES, {
   'fb-f': el => { UI.fbF[el.dataset.k] = el.value; render(); },
-  'fb-status': el => { const x = S.feedback.find(f => f.id === el.dataset.id); x.status = el.value; x.updatedAt = now(); persist(); toast('Status: ' + FB_STATUS.find(s => s[0] === el.value)[1], 'check'); render(); }
+  'fb-status': el => { const x = S.feedback.find(f => f.id === el.dataset.id); if (!x) return;
+    if (!CONFIG.demo) { const was = x.status; x.status = el.value; toast('Status: ' + FB_STATUS.find(s => s[0] === el.value)[1], 'check'); render();
+      hubCloud.rpc('feedback_set_status', { p_id: x.id, p_status: el.value }).catch(e => { x.status = was; toast(hubMsg(e), 'alert'); render(); }); return; }
+    x.status = el.value; x.updatedAt = now(); persist(); toast('Status: ' + FB_STATUS.find(s => s[0] === el.value)[1], 'check'); render(); }
 });
 let fbQT; INPUTS['fb-q'] = el => { clearTimeout(fbQT); fbQT = setTimeout(() => { UI.fbF.q = el.value; const p = el.selectionStart; render(); const n = $('[data-input="fb-q"]'); if (n) { n.focus(); n.setSelectionRange(p, p); } }, 180); };
 ACTIONS['fb-csv'] = () => { const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
