@@ -8,7 +8,7 @@
 Object.assign(CONFIG, {
   support: {
     siteUrl: 'https://scholarsgram.vercel.app',
-    paystackUrl: '',                       // e.g. 'https://paystack.shop/pay/scholarsgram' — set when your Paystack page is live
+    paystackUrl: 'https://paystack.shop/pay/onl26qcc7y',
     amounts: [1000, 2500, 5000, 10000],    // NGN suggestions, shown on the button only (the Paystack page sets the real amount)
     shareText: 'I use ScholarsGram to track my scholarship, admission and job applications, with checklists that tell me what to do next. Free, no account needed:'
   }
