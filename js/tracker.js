@@ -434,11 +434,15 @@ Object.assign(ACTIONS, {
       <div class="m-head"><h3 id="nmT">Name shown in your tracker</h3>${xBtn}</div>
       <div class="m-body"><input class="field" name="name" maxlength="40" value="${esc(displayName())}" placeholder="Your first name" aria-labelledby="nmT"><p class="help">Only shown to you. ${signedIn() ? 'Also updates your account display name.' : ''}</p></div>
       <div class="m-foot" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close">Cancel</button><button class="btn btn-primary" type="submit">Save</button></div></form>`),
-  'tr-join-cohort': a => {
+  'tr-join-cohort': async a => {
     const app = appById(a.dataset.id), o = matchCohort(app);
     if (!signedIn()) { toast('Sign in to join cohorts', 'lock'); openAccount('login'); return; }
     if (!S.me) { nav('#/cohorts'); return; }
-    if (!S.journey[o.id]) api.joinCohort(o.id, trackerToStage(app.status));
+    if (!app || !o) return;
+    if (!S.journey[o.id]) {
+      const joined = await api.joinCohort(o.id, trackerToStage(app.status));
+      if ((!CONFIG.demo && !joined) || !S.journey[o.id] || appById(app.id) !== app) return;
+    }
     app.cohortId = o.id; persist(); toast(`Joined ${o.name} at ${stageName(o, S.journey[o.id].stage)}`, 'check'); render();
   }
 });

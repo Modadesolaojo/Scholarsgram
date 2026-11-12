@@ -3,6 +3,7 @@
    ===================================================================== */
 
 function render() {
+  if (!CONFIG.demo) { cohortCloud.syncOwner(); hubCloud.syncOwner(); }
   const r = route();
   const authenticated = SESSION_ROUTING.isAuthenticated();
   const publicEntry = isRootEntry() && !authenticated;
@@ -95,7 +96,19 @@ window.addEventListener('hashchange', () => {
   render();
   if (r.v !== 'messages') window.scrollTo({ top: 0 });
 });
-window.addEventListener('storage', e => { if (e.key === STORE) { loadState(); render(); } });   // multi-tab sync
+window.addEventListener('storage', e => {
+  if (e.key !== STORE) return;
+  if (CONFIG.demo) { loadState(); render(); return; }
+  cohortCloud.syncOwner();
+  hubCloud.syncOwner();
+  // A Tracker update in another tab must not discard this tab's verified server state.
+  const { me, opps, posts, journey, dm, hubItems, hubSubs } = S;
+  loadState();
+  Object.assign(S, { me, opps, posts, journey, hubItems });
+  S.dm = { ...S.dm, ...dm, shareReminder: S.dm.shareReminder };
+  S.hubSubs.push(...hubSubs.filter(sub => sub.cloud));
+  render();
+});
 
 /* Shared-service seams remain unavailable until real server calls replace them.
    Guard registries as well as views: hidden buttons and direct hashes are not gates. */

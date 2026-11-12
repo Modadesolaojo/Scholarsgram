@@ -312,13 +312,16 @@ function cohortsGate() {
 function renderCohorts(r) {
   if (!CONFIG.demo) {
     if (!cohortCloud.live()) { $('#main').innerHTML = cohortsGate() + '<p class="note" role="status">' + SHARED_UNAVAILABLE + '</p>'; return; }
+    if (signedIn() && !S.account) {
+      $('#main').innerHTML = emptyBox('ghost', 'Your account could not load. Refresh the page to try again.'); return;
+    }
     if (signedIn() && !cohortCloud.st.loaded) {
       cohortCloud.load();
       $('#main').innerHTML = cohortCloud.st.failed ? emptyBox('ghost', 'Cohorts could not load. Check your connection and refresh the page.') : emptyBox('ghost', 'Loading…'); return;
     }
   }
   const m = $('#main');
-  if (signedIn() && S.me && !S.account.adultConfirmed) { m.innerHTML = cohortsGate(); if (!modalOpen()) adultModal(); return; }
+  if (signedIn() && S.me && !S.account?.eligible) { m.innerHTML = cohortsGate(); if (!modalOpen()) adultModal(); return; }
   if (!signedIn() || !S.me) { m.innerHTML = cohortsGate(); if (signedIn() && !S.me && !modalOpen() && !UI.obShown) { UI.obShown = true; onboarding(); } return; }
   if (r.v !== 'post') UI.replyTo = null;
   if (!CONFIG.demo) cohortCloud.need(r);
@@ -424,7 +427,7 @@ function rowsHTML() {
   if (!L.length) return `<div class="empty" style="padding:30px 14px">${q ? 'No matches.' : UI.dmTab === 'requests' ? 'No message requests.' : `No conversations yet.<div style="margin-top:12px"><button type="button" class="btn btn-primary btn-sm" data-action="dm-new">${I.msgPlus}New message</button></div>`}</div>`;
   return L.map(c => { const u = dm.unread(c), l = dm.last(c);
     return `<button type="button" class="dl-row ${r.id === c.id ? 'on' : ''} ${u ? 'unread' : ''}" data-nav="#/messages/${c.id}">
-      <span class="av-wrap">${avatar(c.peer, 'md')}${hue(c.peer) % 3 === 0 ? '' : '<span class="on-dot" title="Active recently"></span>'}</span>
+      <span class="av-wrap">${avatar(c.peer, 'md')}${CONFIG.demo && hue(c.peer) % 3 !== 0 ? '<span class="on-dot" title="Active recently"></span>' : ''}</span>
       <span class="grow"><span class="r1"><b>${esc(c.peer)}</b>${c.muted ? I.bellOff : ''}${c.status === 'request_out' ? '<span class="ptag req">Request sent</span>' : ''}<span class="t">${l ? ago(l.at) : ''}</span></span>
       <span class="r2"><span class="pv">${preview(c)}</span>${u && c.status !== 'request_in' ? '<span class="ub"></span>' : ''}</span></span></button>`; }).join('');
 }
@@ -501,6 +504,10 @@ function threadHTML(c) {
 }
 function renderDM(r) {
   const c = r.id && dm.conv(r.id);
+  if (!CONFIG.demo && !dmCloud.loaded) {
+    $('#main').innerHTML = emptyBox('ghost', dmCloud.failed ? 'Messages could not load. Check your connection and try again.' : 'Loading…');
+    return;
+  }
   if (r.id && (!c || S.dm.blocked.includes(c.peer))) { nav('#/messages'); return; }
   if (c && c.status === 'request_in') UI.dmTab = 'requests';
   $('#main').innerHTML = `<div class="dm ${c ? 'has-thread' : ''}"><section class="dm-list" aria-label="Conversations">${dmListHTML()}</section>
@@ -699,8 +706,27 @@ const cohortCloud = {
   st: { at: 0, busy: false, loaded: false, failed: false, sig: '' }, owner: null, seen: {}, missing: {},
   live: () => !CONFIG.demo && !!hubCloud.client(),
   rpc: (n, a) => hubCloud.rpc(n, a),
-  reset() { S.me = null; S.opps = []; S.posts = []; S.journey = {}; cohortCloud.st = { at: 0, busy: false, loaded: false, failed: false, sig: '' }; cohortCloud.seen = {}; cohortCloud.missing = {};
-    S.dm.convs = []; S.dm.blocked = []; dmCloud.unsubscribe(); dmCloud.th = {}; dmCloud.prof = {}; },
+  syncOwner() {
+    const owner = AUTH_SERVICE.user?.id || null;
+    if (owner === cohortCloud.owner) return;
+    if (cohortCloud.owner) {
+      closeModal();
+      confirmFn = null;
+      reportCtx = sharePost = null;
+    }
+    cohortCloud.owner = owner;
+    S.me = null;
+    S.opps = [];
+    S.posts = [];
+    S.journey = {};
+    cohortCloud.st = { at: 0, busy: false, loaded: false, failed: false, sig: '' };
+    cohortCloud.seen = {};
+    cohortCloud.missing = {};
+    Object.assign(S.dm, { convs: [], blocked: [], blockedPid: {}, receipts: true });
+    Object.assign(UI, { obShown: false, drafts: {}, dmTyping: {}, dmEdit: null, dmReply: null, dmSel: null, dmMenu: false, dmWarnOk: false, replyTo: null });
+    dmCloud.unsubscribe();
+    Object.assign(dmCloud, { th: {}, prof: {}, sig: '', loaded: false, failed: false });
+  },
   meFrom(m) { return m && m.alias ? { alias: m.alias, joined: m.joined, dmPref: m.dm_pref, readReceipts: m.read_receipts !== false, publicId: m.public_id, aliasChangedAt: m.alias_changed_at, aliasSince: m.alias_changed_at || m.joined, history: S.me?.history || [] } : null; },
   oppFrom(c) { return { id: c.id, type: c.type, name: c.name, org: c.org, cycle: c.cycle, deadline: c.deadline || 8e15, open: !c.deadline, general: !!c.general, dist: c.dist, small: c.small,
     total: c.members === null ? 1 : c.members }; },   // 1-4 members stay hidden: 1 only makes cnt() print "<5"
@@ -714,23 +740,25 @@ const cohortCloud = {
     }
   },
   async load(force) {
+    cohortCloud.syncOwner();
     const st = cohortCloud.st;
-    if (!cohortCloud.live() || !AUTH_SERVICE.user || !S.account || st.busy || (!force && st.loaded && Date.now() - st.at < 20000)) return;
-    if (cohortCloud.owner !== AUTH_SERVICE.user.id) { cohortCloud.reset(); cohortCloud.owner = AUTH_SERVICE.user.id; }
+    if (!cohortCloud.live() || !AUTH_SERVICE.user || !S.account || st.busy || (!force && st.at && Date.now() - st.at < 20000)) return;
     const s0 = cohortCloud.st; s0.busy = true; s0.at = Date.now(); const rev = AUTH_SERVICE.revision; let changed = false;
     try {
       const [me, cohorts] = await Promise.all([cohortCloud.rpc('community_me'), cohortCloud.rpc('cohorts_list')]);
       const ready = me && me.alias && S.account.eligible;
       const home = ready ? await cohortCloud.rpc('feed', { p_scope: 'home', p_limit: 50 }) : [];
-      const [dmRows, blocked] = ready ? await Promise.all([cohortCloud.rpc('dm_list'), cohortCloud.rpc('dm_blocked')]) : [[], []];
       if (rev === AUTH_SERVICE.revision) {
-        const sig = JSON.stringify([me, cohorts, home, dmRows, blocked]);
+        const sig = JSON.stringify([me, cohorts, home]);
         S.me = cohortCloud.meFrom(me); if (S.me) S.dm.receipts = S.me.readReceipts;
-        S.dm.blocked = (blocked || []).map(b => b.alias); S.dm.blockedPid = Object.fromEntries((blocked || []).map(b => [b.alias, b.pid])); dmCloud.mergeConvs(dmRows || [], true); S.opps = []; S.journey = {}; (cohorts || []).forEach(cohortCloud.apply); cohortCloud.mergePosts(home || []);
+        S.opps = []; S.journey = {}; (cohorts || []).forEach(cohortCloud.apply); cohortCloud.mergePosts(home || []);
         changed = sig !== s0.sig || !s0.loaded; s0.sig = sig; s0.loaded = true; s0.failed = false;
       }
     } catch { if (!s0.loaded) { s0.failed = true; changed = true; } }
-    s0.busy = false; if (changed) render(); if (s0.loaded && S.me) dmCloud.subscribe();
+    s0.busy = false;
+    if (rev !== AUTH_SERVICE.revision) return;
+    if (changed) render();
+    if (s0.loaded && S.me && S.account?.eligible) { dmCloud.subscribe(); dmCloud.refresh(); }
   },
   async fetch(key, args) {
     const s = cohortCloud.seen[key];
@@ -767,13 +795,20 @@ const cohortCloud = {
     await cohortCloud.load(true);
   },
   async call(fn) { try { return await fn(); } catch (e) { toast(hubMsg(e), 'alert'); } },
-  /* Callers elsewhere (the Tracker's stage sync) use api.* synchronously: update the screen now, tell the server, reload on failure. */
-  fire(local, rpc, args) { local(); cohortCloud.rpc(rpc, args).then(c => c && c.id && cohortCloud.apply(c), () => cohortCloud.load(true)).finally(render); },
+  async writeJourney(name, args) {
+    return cohortCloud.call(async () => {
+      const cohort = await cohortCloud.rpc(name, args);
+      if (cohort?.id) cohortCloud.apply(cohort);
+      else if (name === 'cohort_leave') delete S.journey[args.p_cohort];
+      render();
+      return true;
+    });
+  },
   api: {
-    joinCohort(id, stage = 0) { cohortCloud.fire(() => { S.journey[id] = { stage, outcome: null, since: now(), sync: false }; }, 'cohort_join', { p_cohort: id, p_stage: stage }); },
-    leaveCohort(id) { cohortCloud.fire(() => { delete S.journey[id]; }, 'cohort_leave', { p_cohort: id }); },
-    setStage(id, stage) { cohortCloud.fire(() => { if (S.journey[id]) S.journey[id].stage = stage; }, 'cohort_set_stage', { p_cohort: id, p_stage: stage }); },
-    setOutcome(id, outcome) { cohortCloud.fire(() => { if (S.journey[id]) S.journey[id].outcome = outcome; }, 'cohort_set_outcome', { p_cohort: id, p_outcome: outcome }); }
+    joinCohort(id, stage = 0) { return cohortCloud.writeJourney('cohort_join', { p_cohort: id, p_stage: stage }); },
+    leaveCohort(id) { return cohortCloud.writeJourney('cohort_leave', { p_cohort: id }); },
+    setStage(id, stage) { return cohortCloud.writeJourney('cohort_set_stage', { p_cohort: id, p_stage: stage }); },
+    setOutcome(id, outcome) { return cohortCloud.writeJourney('cohort_set_outcome', { p_cohort: id, p_outcome: outcome }); }
   },
   actions: {
     'react': (a, e) => { e.stopPropagation(); const p = post(a.dataset.id), k = a.dataset.k; if (!p || (k === 'been' && !canBeen(p) && !p.mine.been)) return;
@@ -813,16 +848,16 @@ const cohortCloud = {
       const dup = S.opps.find(o => !o.general && o.name.toLowerCase() === name.toLowerCase() && o.org.toLowerCase() === org.toLowerCase());
       if (dup) { closeModal(); toast('That cohort already exists'); nav('#/cohorts/c/' + dup.id); return; }
       return cohortCloud.rpc('cohort_create', { p_type: $('#nType').value, p_name: name, p_org: org, p_cycle: $('#nCycle').value.trim() || '-', p_deadline: new Date(dl).toISOString() })
-        .then(async c => { cohortCloud.apply(c); cohortCloud.apply(await cohortCloud.rpc('cohort_join', { p_cohort: c.id, p_stage: 0 })); closeModal(); toast('Cohort created', 'check'); nav('#/cohorts/c/' + c.id); },
-          err => { $('#nErr').textContent = hubMsg(err); }); },
+        .then(async c => { cohortCloud.apply(c); cohortCloud.apply(await cohortCloud.rpc('cohort_join', { p_cohort: c.id, p_stage: 0 })); closeModal(); toast('Cohort created', 'check'); nav('#/cohorts/c/' + c.id); })
+        .catch(err => { const error = $('#nErr'); if (error) error.textContent = hubMsg(err); else toast(hubMsg(err), 'alert'); }); },
     comment: f => {
       const ta = f.querySelector('textarea'), body = ta.value.trim(); if (!body) { ta.focus(); toast('Write something first'); return; }
       const p = post(route().id); if (!p) return; const parent = f.dataset.form === 'reply' ? f.dataset.id : null;
       return cohortCloud.call(async () => { const c = await cohortCloud.rpc('reply_create', { p_post: p.id, p_parent: parent, p_body: body });
         (parent ? findC(p.comments, parent).replies : p.comments).push(c); p.commentCount = (p.commentCount || 0) + 1; UI.replyTo = null; UI.fresh = c.id; render(); }); },
-    report: f => { const why = f.querySelector('input[name="why"]:checked')?.value, blk = $('#rpBlock')?.checked, ctx = reportCtx;
-      if (ctx.kind !== 'post') { dm.report(ctx, why); closeModal(); toast('Report sent. Thanks for keeping Cohorts safe.', 'shield');
-        if (blk && ctx.alias) { dm.block(ctx.alias); if (route().v === 'messages') nav('#/messages'); else render(); } return; }
+    report: async f => { const why = f.querySelector('input[name="why"]:checked')?.value, blk = $('#rpBlock')?.checked, ctx = reportCtx;
+      if (ctx.kind !== 'post') { if (!await dm.report(ctx, why)) return; closeModal(); toast('Report sent. Thanks for keeping Cohorts safe.', 'shield');
+        if (blk && ctx.alias) { if (!await dm.block(ctx.alias)) return; if (route().v === 'messages') nav('#/messages'); else render(); } return; }
       return cohortCloud.call(async () => { await cohortCloud.rpc('report_create', { p_kind: 'post', p_target: ctx.id, p_reason: why || 'Something else' });
         closeModal(); toast('Report sent. Thanks for keeping Cohorts safe.', 'shield'); }); },
     'alias-change': f => {
@@ -843,14 +878,20 @@ const cohortCloud = {
     FORMS.post = cohortCloud.forms.post; FORMS.cohort = cohortCloud.forms.cohort; FORMS.comment = FORMS.reply = cohortCloud.forms.comment; FORMS.report = cohortCloud.forms.report; FORMS['alias-change'] = cohortCloud.forms['alias-change']; }
 };
 
-/* Direct messages: the screens keep calling dm.* as before. In production those calls update the screen at once,
-   tell the server, and put things back (with a message) if the server says no. Realtime only says "something changed":
-   the browser then refetches through the same RPCs, so no message text travels over the channel. */
-const dmTmp = m => String(m.id).startsWith('tmp-');
+/* Live message writes update the screen after server acknowledgement.
+   Realtime signals a change, then the browser refetches through the same RPCs. */
 const dmCloud = {
-  chan: null, timer: null, busy: false, th: {}, prof: {},
+  chan: null, timer: null, busy: false, loaded: false, failed: false, sending: new Set(), th: {}, prof: {},
   rpc: (n, a) => cohortCloud.rpc(n, a),
   paint() { const r = route(); if (r.v === 'messages') dmRefresh(); else renderShell(r); },
+  async write(name, args, apply) {
+    try {
+      const result = await dmCloud.rpc(name, args);
+      if (apply) apply(result);
+      return true;
+    } catch (error) { dmCloud.fail(error); return false; }
+  },
+  removeLocal(id) { S.dm.convs = S.dm.convs.filter(c => c.id !== id); },
   pidOf(alias) {
     const c = S.dm.convs.find(x => x.peer === alias); if (c?.pid) return c.pid;
     let found = null; const walk = l => l.forEach(x => { if (!found && x.alias === alias && x.pid) found = x.pid; walk(x.replies || []); });
@@ -860,8 +901,8 @@ const dmCloud = {
     for (const r of rows) {
       const old = S.dm.convs.find(c => c.id === r.id), c = { ...r, cloud: true, shareOk: old?.shareOk };
       if (old) {
-        const sending = old.messages.some(dmTmp), same = old.full && r.messages.length && old.messages.length && old.messages[old.messages.length - 1].id === r.messages[0].id;
-        if (sending || same) { c.messages = old.messages; c.full = old.full; }
+        const same = old.full && r.messages.length && old.messages.length && old.messages[old.messages.length - 1].id === r.messages[0].id;
+        if (same) { c.messages = old.messages; c.full = old.full; }
         Object.assign(old, c);
       } else S.dm.convs.push(c);
     }
@@ -871,19 +912,36 @@ const dmCloud = {
     if (!cohortCloud.live() || !S.me || !S.account?.eligible || dmCloud.busy) return;
     dmCloud.busy = true; const rev = AUTH_SERVICE.revision;
     try {
-      const rows = await dmCloud.rpc('dm_list'); if (rev !== AUTH_SERVICE.revision) return;
-      const sig = JSON.stringify(rows), changed = sig !== dmCloud.sig; dmCloud.sig = sig;
-      if (changed) dmCloud.mergeConvs(rows, true);
+      const [rows, blocked] = await Promise.all([dmCloud.rpc('dm_list'), dmCloud.rpc('dm_blocked')]);
+      if (rev !== AUTH_SERVICE.revision) return;
+      const first = !dmCloud.loaded;
+      const active = curConv();
+      const previousStatus = active?.status;
+      const sig = JSON.stringify([rows, blocked]), changed = first || sig !== dmCloud.sig;
+      dmCloud.sig = sig;
+      dmCloud.loaded = true;
+      dmCloud.failed = false;
+      if (changed) {
+        S.dm.blocked = blocked.map(b => b.alias);
+        S.dm.blockedPid = Object.fromEntries(blocked.map(b => [b.alias, b.pid]));
+        dmCloud.mergeConvs(rows, true);
+      }
+      if (route().v === 'messages' && (first || previousStatus !== curConv()?.status)) render();
       const r = route(); let t = false; if (r.v === 'messages' && r.id) t = await dmCloud.thread(r.id, changed);
-      if (changed || t) dmCloud.paint();
-    } catch { /* retried on the next event or tick */ } finally { dmCloud.busy = false; }
+      if (rev === AUTH_SERVICE.revision && (changed || t)) dmCloud.paint();
+    } catch {
+      if (rev === AUTH_SERVICE.revision && !dmCloud.loaded && !dmCloud.failed) {
+        dmCloud.failed = true;
+        if (route().v === 'messages') render();
+      }
+    } finally { dmCloud.busy = false; }
   },
   async thread(id, force) {
     const c = dm.conv(id), t = dmCloud.th[id]; if (!c || !cohortCloud.live() || (t && (t.busy || (!force && Date.now() - t.at < 4000)))) return false;
     const e = dmCloud.th[id] = { at: Date.now(), busy: true, sig: t?.sig || '' }; let changed = false;
     try {
       const r = await dmCloud.rpc('dm_messages', { p_conversation: id }), sig = JSON.stringify(r);
-      if (sig !== e.sig && !c.messages.some(dmTmp)) {
+      if (sig !== e.sig) {
         e.sig = sig; Object.assign(c, { messages: r.messages, full: true, unread: r.unread, status: r.status, muted: r.muted, context: r.context }); changed = true;
         for (const m of r.messages) if (m.shared && !post(m.shared)) { try { const p = await dmCloud.rpc('post_get', { p_post: m.shared }); if (p) cohortCloud.mergePosts([p]); } catch { /* shows "no longer available" */ } }
         if (c.pid && !dmCloud.prof[c.peer]) { try { const p = await dmCloud.rpc('public_profile', { p_public_id: c.pid }); if (p) dmCloud.prof[c.peer] = { helped: p.helped, proven: p.proven, acceptsDMs: p.acceptsDMs, cohorts: p.cohorts }; } catch { /* local guess stays */ } }
@@ -914,34 +972,85 @@ const dmCloud = {
       const P = api.getPublicProfile(alias); if (!P.acceptsDMs) return { ok: false, why: 'Not accepting messages' };
       const sh = dm.shared(alias); return { ok: true, request: !sh.length, context: sh[0] || null };
     },
-    send(id, body, extra = {}) {
-      const c = dm.conv(id), m = { id: 'tmp-' + uid(), from: '@me', body, at: now(), status: 'sent', reactions: {}, ...extra }; c.messages.push(m); c.lastReadAt = now(); c.unread = 0;
-      dmCloud.rpc('dm_send', { p_conversation: id, p_body: body, p_reply_to: extra.replyTo || null, p_shared_post: extra.shared || null }).then(r => { Object.assign(m, r); dmCloud.paint(); },
-        err => { c.messages = c.messages.filter(x => x !== m); UI.drafts[id] = body; toast(hubMsg(err), 'alert'); if (route().v === 'messages') render(); else renderShell(route()); });
-      return m;
+    async send(id, body, extra = {}) {
+      const c = dm.conv(id);
+      if (!c || dmCloud.sending.has(id)) return null;
+      dmCloud.sending.add(id);
+      try {
+        const message = await dmCloud.rpc('dm_send', { p_conversation: id, p_body: body, p_reply_to: extra.replyTo || null, p_shared_post: extra.shared || null });
+        const current = dm.conv(id);
+        if (current && !current.messages.some(m => m.id === message.id)) current.messages.push(message);
+        return message;
+      } catch (error) { dmCloud.fail(error); return null; }
+      finally { dmCloud.sending.delete(id); }
     },
-    edit(id, mid, body) { const m = dm.conv(id).messages.find(x => x.id === mid); if (!m || dmTmp(m)) return; const was = { body: m.body, edited: m.edited }; m.body = body; m.edited = true;
-      dmCloud.rpc('dm_edit', { p_message: mid, p_body: body }).then(r => Object.assign(m, r), err => { Object.assign(m, was); dmCloud.fail(err); dmCloud.paint(); }); },
-    unsend(id, mid) { const m = dm.conv(id).messages.find(x => x.id === mid); if (!m || dmTmp(m)) return; Object.assign(m, { deleted: true, body: '', shared: null, reactions: {} });
-      dmCloud.rpc('dm_unsend', { p_message: mid }).catch(err => dmCloud.fail(err, id)); },
-    react(id, mid, key) { const m = dm.conv(id).messages.find(x => x.id === mid); if (!m || dmTmp(m)) return false; const had = (m.reactions[key] || []).includes('@me');
-      Object.keys(m.reactions).forEach(k => { m.reactions[k] = m.reactions[k].filter(a => a !== '@me'); if (!m.reactions[k].length) delete m.reactions[k]; });
-      if (!had) (m.reactions[key] = m.reactions[key] || []).push('@me');
-      dmCloud.rpc('dm_react', { p_message: mid, p_kind: had ? null : key }).then(r => { m.reactions = r.reactions; }, err => dmCloud.fail(err, id)); return !had; },
-    markRead(id) { const c = dm.conv(id); if (!c) return; c.lastReadAt = now(); c.unread = 0; dmCloud.rpc('dm_read', { p_conversation: id }).catch(() => { /* next refresh corrects it */ }); },
-    accept(id) { const c = dm.conv(id); c.status = 'active'; dmCloud.rpc('dm_accept', { p_conversation: id }).catch(err => dmCloud.fail(err)); },
-    decline(id) { S.dm.convs = S.dm.convs.filter(c => c.id !== id); dmCloud.rpc('dm_decline', { p_conversation: id }).catch(err => dmCloud.fail(err)); },
-    block(alias) { const pid = dm.byPeer(alias)?.pid || dmCloud.pidOf(alias); if (!pid) return;
-      if (!S.dm.blocked.includes(alias)) S.dm.blocked.push(alias); (S.dm.blockedPid = S.dm.blockedPid || {})[alias] = pid; S.dm.convs = S.dm.convs.filter(c => c.peer !== alias);
-      dmCloud.rpc('dm_block', { p_public_id: pid }).catch(err => dmCloud.fail(err)); },
-    unblock(alias) { const pid = S.dm.blockedPid?.[alias]; S.dm.blocked = S.dm.blocked.filter(a => a !== alias); if (!pid) return;
-      dmCloud.rpc('dm_unblock', { p_public_id: pid }).then(() => dmCloud.refresh(), err => dmCloud.fail(err)); },
-    mute(id) { const c = dm.conv(id); c.muted = !c.muted; dmCloud.rpc('dm_mute', { p_conversation: id }).catch(err => dmCloud.fail(err)); return c.muted; },
-    remove(id) { S.dm.convs = S.dm.convs.filter(c => c.id !== id); dmCloud.rpc('dm_delete', { p_conversation: id }).catch(err => dmCloud.fail(err)); },
-    report(ctx, reason) { dmCloud.rpc('dm_report', { p_conversation: ctx.conv, p_message: ctx.msg || null, p_reason: reason || 'Something else' }).catch(err => dmCloud.fail(err)); }
+    edit(id, mid, body) {
+      return dmCloud.write('dm_edit', { p_message: mid, p_body: body }, message => {
+        const current = dm.conv(id)?.messages.find(m => m.id === mid);
+        if (current) Object.assign(current, message);
+      });
+    },
+    unsend(id, mid) {
+      return dmCloud.write('dm_unsend', { p_message: mid }, message => {
+        const current = dm.conv(id)?.messages.find(m => m.id === mid);
+        if (current) Object.assign(current, message);
+      });
+    },
+    async react(id, mid, key) {
+      const message = dm.conv(id)?.messages.find(m => m.id === mid);
+      if (!message) return false;
+      const on = !(message.reactions[key] || []).includes('@me');
+      const saved = await dmCloud.write('dm_react', { p_message: mid, p_kind: on ? key : null }, result => {
+        const current = dm.conv(id)?.messages.find(m => m.id === mid);
+        if (current) current.reactions = result.reactions;
+      });
+      return saved && on;
+    },
+    markRead(id) {
+      const c = dm.conv(id);
+      if (!c) return;
+      c.lastReadAt = now();
+      c.unread = 0;
+      dmCloud.rpc('dm_read', { p_conversation: id }).catch(() => { /* retry on refresh */ });
+    },
+    accept(id) {
+      return dmCloud.write('dm_accept', { p_conversation: id }, result => dmCloud.mergeConvs([result]));
+    },
+    decline(id) {
+      return dmCloud.write('dm_decline', { p_conversation: id }, () => dmCloud.removeLocal(id));
+    },
+    block(alias) {
+      const pid = dm.byPeer(alias)?.pid || dmCloud.pidOf(alias);
+      if (!pid) return false;
+      return dmCloud.write('dm_block', { p_public_id: pid }, () => {
+        if (!S.dm.blocked.includes(alias)) S.dm.blocked.push(alias);
+        (S.dm.blockedPid ||= {})[alias] = pid;
+        S.dm.convs = S.dm.convs.filter(c => c.peer !== alias);
+      });
+    },
+    unblock(alias) {
+      const pid = S.dm.blockedPid?.[alias];
+      if (!pid) return false;
+      return dmCloud.write('dm_unblock', { p_public_id: pid }, () => {
+        S.dm.blocked = S.dm.blocked.filter(a => a !== alias);
+        delete S.dm.blockedPid[alias];
+      });
+    },
+    mute(id) {
+      return dmCloud.write('dm_mute', { p_conversation: id }, muted => {
+        const c = dm.conv(id);
+        if (c) c.muted = muted;
+      });
+    },
+    remove(id) {
+      return dmCloud.write('dm_delete', { p_conversation: id }, () => dmCloud.removeLocal(id));
+    },
+    report(ctx, reason) {
+      return dmCloud.write('dm_report', { p_conversation: ctx.conv, p_message: ctx.msg || null, p_reason: reason || 'Something else' });
+    }
   },
   api: {
-    setDmPref(v) { const was = S.me.dmPref; S.me.dmPref = v; dmCloud.rpc('dm_settings', { p_dm_pref: v, p_read_receipts: null }).catch(err => { S.me.dmPref = was; toast(hubMsg(err), 'alert'); render(); }); },
+    setDmPref(v) { return dmCloud.write('dm_settings', { p_dm_pref: v, p_read_receipts: null }, () => { S.me.dmPref = v; }); },
     getPublicProfile(alias) { return { ...baseProfile(alias), acceptsDMs: true, ...(dmCloud.prof[alias] || {}) }; }
   },
   actions: {
@@ -950,8 +1059,13 @@ const dmCloud = {
     'profile': async (a, e) => { e.stopPropagation(); UI.dmMenu = false; const alias = a.dataset.alias; if (!alias || alias === '@me') return; const pid = dmCloud.pidOf(alias);
       if (pid) await cohortCloud.call(async () => { const p = await dmCloud.rpc('public_profile', { p_public_id: pid }); if (p) dmCloud.prof[alias] = { helped: p.helped, proven: p.proven, acceptsDMs: p.acceptsDMs, cohorts: p.cohorts }; });
       profileSheet(alias); },
-    'dm-receipts': a => { const on = !S.dm.receipts; S.dm.receipts = on; a.setAttribute('aria-checked', on); toast(on ? 'Read receipts on' : 'Read receipts off');
-      dmCloud.rpc('dm_settings', { p_dm_pref: null, p_read_receipts: on }).catch(err => { S.dm.receipts = !on; toast(hubMsg(err), 'alert'); render(); }); }
+    'dm-receipts': async a => {
+      const on = !S.dm.receipts;
+      if (!await dmCloud.write('dm_settings', { p_dm_pref: null, p_read_receipts: on })) return;
+      S.dm.receipts = on;
+      a.setAttribute('aria-checked', on);
+      toast(on ? 'Read receipts on' : 'Read receipts off');
+    }
   },
   async open(alias) { if (!dm.byPeer(alias) && !await dmCloud.start(alias)) return; openConv(alias); }
 };
@@ -1013,11 +1127,11 @@ function cohortTick() {
    ACTIONS
    ===================================================================== */
 const curConv = () => { const r = route(); return r.v === 'messages' && r.id ? dm.conv(r.id) : null; };
-function sendShared(alias) {
+async function sendShared(alias) {
   const c = dm.byPeer(alias) || dm.start(alias); if (!c) { toast('Can\'t message ' + alias, 'lock'); return; }
   if (c.status === 'request_out' && c.messages.some(m => m.from === '@me')) { toast('Wait for ' + alias + ' to accept your request', 'clock'); return; }
   if (c.status === 'request_in') { toast('Accept ' + alias + '\'s request first', 'inbox'); return; }
-  const m = dm.send(c.id, '', { shared: sharePost }); UI.dmFresh = m.id; closeModal(); toast('Sent to ' + alias, 'send');
+  const m = await dm.send(c.id, '', { shared: sharePost }); if (!m) return; UI.dmFresh = m.id; closeModal(); toast('Sent to ' + alias, 'send');
   if (CONFIG.demo) { if (c.status === 'request_out') simRequest(c.id); else simPeer(c.id); }
   if (route().v === 'messages') dmRefresh(); else renderShell(route());
 }
@@ -1043,27 +1157,27 @@ Object.assign(ACTIONS, {
   'dm-start': a => openConv(a.dataset.alias), 'dm-open': a => openConv(a.dataset.alias),
   'dm-tab': reRender(a => { UI.dmTab = a.dataset.t; }),
   'dm-sel': a => { UI.dmSel = UI.dmSel === a.dataset.id ? null : a.dataset.id; dmRefresh(); },
-  'dm-react': a => { const c = curConv(), on = dm.react(c.id, a.dataset.id, a.dataset.k); UI.dmSel = null; dmRefresh(); if (on && a.dataset.k === 'heart') dmBurst(a.dataset.id); },
+  'dm-react': async a => { const c = curConv(), on = await dm.react(c.id, a.dataset.id, a.dataset.k); UI.dmSel = null; dmRefresh(); if (on && a.dataset.k === 'heart') dmBurst(a.dataset.id); },
   'dm-reply': a => { UI.dmReply = a.dataset.id; UI.dmEdit = null; UI.dmSel = null; dmRefresh(); $('#dmBox')?.focus(); },
   'dm-copy': a => { const m = curConv().messages.find(x => x.id === a.dataset.id); UI.dmSel = null; dmRefresh();
     (navigator.clipboard ? navigator.clipboard.writeText(m.body) : Promise.reject()).then(() => toast('Copied', 'copy'), () => toast('Copy not available')); },
   'dm-edit': a => { const m = curConv().messages.find(x => x.id === a.dataset.id); UI.dmEdit = a.dataset.id; UI.dmReply = null; UI.dmSel = null; dmRefresh(); const ta = $('#dmBox'); if (ta) { ta.value = m.body; grow(ta); ta.focus(); } },
-  'dm-unsend': a => { const c = curConv(); UI.dmSel = null; confirmModal({ title: 'Unsend message?', body: `It will be removed for you and ${esc(c.peer)}.`, ok: 'Unsend', danger: true }, () => { dm.unsend(c.id, a.dataset.id); dmRefresh(); toast('Message unsent', 'undo'); }); },
+  'dm-unsend': a => { const c = curConv(); UI.dmSel = null; confirmModal({ title: 'Unsend message?', body: `It will be removed for you and ${esc(c.peer)}.`, ok: 'Unsend', danger: true }, async () => { if (await dm.unsend(c.id, a.dataset.id) === false) return; dmRefresh(); toast('Message unsent', 'undo'); }); },
   'dm-report-msg': a => { const c = curConv(); UI.dmSel = null; reportModal({ kind: 'message', label: 'message', alias: c.peer, conv: c.id, msg: a.dataset.id }); },
   'dm-cancel-ctx': () => { const c = curConv(), was = UI.dmEdit; UI.dmReply = null; UI.dmEdit = null; dmRefresh(); if (was) { const ta = $('#dmBox'); ta.value = UI.drafts[c.id] || ''; grow(ta); } },
   'dm-menu': (a, e) => { e.stopPropagation(); const c = curConv(); UI.dmMenu = !UI.dmMenu; const h = a.closest('.more-menu'); h.querySelector('.dd')?.remove(); if (UI.dmMenu) h.insertAdjacentHTML('beforeend', dmMenuHTML(c)); },
-  'dm-mute': () => { const c = curConv(); UI.dmMenu = false; toast(dm.mute(c.id) ? `Muted ${c.peer}` : `Unmuted ${c.peer}`, c.muted ? 'bellOff' : 'bell'); $('.dt-head .dd')?.remove(); dmRefresh(); },
+  'dm-mute': async () => { const c = curConv(); UI.dmMenu = false; const result = await dm.mute(c.id); if (!CONFIG.demo && !result) return; toast(c.muted ? `Muted ${c.peer}` : `Unmuted ${c.peer}`, c.muted ? 'bellOff' : 'bell'); $('.dt-head .dd')?.remove(); dmRefresh(); },
   'dm-report': () => { const c = curConv(); UI.dmMenu = false; reportModal({ kind: 'conversation', label: c.peer, alias: c.peer, conv: c.id }); },
-  'dm-block': () => { const c = curConv(), al = c.peer; UI.dmMenu = false; confirmModal({ title: `Block ${al}?`, body: 'They won\'t be able to message you or see that you blocked them. You can unblock in Profile.', ok: 'Block', danger: true }, () => { dm.block(al); toast(`Blocked ${al}`, 'block'); nav('#/messages'); }); },
-  'dm-delete': () => { const c = curConv(); UI.dmMenu = false; confirmModal({ title: 'Delete conversation?', body: 'This removes it for you only.', ok: 'Delete', danger: true }, () => { dm.remove(c.id); toast('Conversation deleted', 'trash'); nav('#/messages'); }); },
-  'dm-accept': () => { const c = curConv(); dm.accept(c.id); UI.dmTab = 'chats'; toast(`You can now chat with ${c.peer}`, 'check'); render(); },
-  'dm-decline': () => { dm.decline(curConv().id); toast('Request declined'); nav('#/messages'); },
+  'dm-block': () => { const c = curConv(), al = c.peer; UI.dmMenu = false; confirmModal({ title: `Block ${al}?`, body: 'They won\'t be able to message you or see that you blocked them. You can unblock in Profile.', ok: 'Block', danger: true }, async () => { if (await dm.block(al) === false) return; toast(`Blocked ${al}`, 'block'); nav('#/messages'); }); },
+  'dm-delete': () => { const c = curConv(); UI.dmMenu = false; confirmModal({ title: 'Delete conversation?', body: 'This removes it for you only.', ok: 'Delete', danger: true }, async () => { if (await dm.remove(c.id) === false) return; toast('Conversation deleted', 'trash'); nav('#/messages'); }); },
+  'dm-accept': async () => { const c = curConv(); if (await dm.accept(c.id) === false) return; UI.dmTab = 'chats'; toast(`You can now chat with ${c.peer}`, 'check'); render(); },
+  'dm-decline': async () => { if (await dm.decline(curConv().id) === false) return; toast('Request declined'); nav('#/messages'); },
   'dm-warn-send': () => { const c = curConv(); if (c) c.shareOk = true; if ($('#dmNoRemind')?.checked) S.dm.shareReminder = false; persist(); UI.dmWarnOk = true; submitForm($('[data-form="dm"]')); },
   'dm-warn-edit': () => { $('#dmWarn').innerHTML = ''; $('#dmBox').focus(); },
-  'dm-pref': reRender(a => { api.setDmPref(a.dataset.v); toast('Message settings saved', 'check'); }),
+  'dm-pref': async a => { if (await api.setDmPref(a.dataset.v) === false) return; toast('Message settings saved', 'check'); render(); },
   'dm-share-remind': a => { S.dm.shareReminder = S.dm.shareReminder === false; persist(); a.setAttribute('aria-checked', S.dm.shareReminder); toast(S.dm.shareReminder ? 'Reminder on' : 'Reminder off'); },
   'dm-receipts': a => { S.dm.receipts = !S.dm.receipts; persist(); a.setAttribute('aria-checked', S.dm.receipts); toast(S.dm.receipts ? 'Read receipts on' : 'Read receipts off'); },
-  'unblock': reRender(a => { dm.unblock(a.dataset.alias); toast('Unblocked ' + a.dataset.alias); }),
+  'unblock': async a => { if (await dm.unblock(a.dataset.alias) === false) return; toast('Unblocked ' + a.dataset.alias); render(); },
   'share-dm': (a, e) => { e.stopPropagation(); UI.menu = null; shareModal(a.dataset.id); },
   'share-pick': a => sendShared(a.dataset.alias),
   /* posts */
@@ -1098,15 +1212,33 @@ Object.assign(ACTIONS, {
   'focus-comment': () => { const b = $('#cBox'); if (b) b.focus(); else toast('Join this cohort to comment', 'lock'); },
   'realias': a => { const old = S.me.alias; rollAliasUI(a, '#meAlias', '#meAv', f => { api.setAlias(f); toast(old + ' is now ' + f, 'sparkle'); setTimeout(render, 700); }); }
 });
-FORMS.dm = () => {
+FORMS.dm = async f => {
   const c = curConv(), ta = $('#dmBox'); if (!c || !ta) return; const body = ta.value.trim(); if (!body) return;
   if (!UI.dmWarnOk && S.dm.shareReminder !== false && !(c.shareOk)) { const hit = privacyHit(body);
     if (hit) { $('#dmWarn').innerHTML = `<div class="guard share" role="alert">${I.users}<div><b>Sharing ${hit} with ${esc(c.peer)}?</b><div class="sub">Great if you've built trust. Once sent, ${esc(c.peer)} can see it even if you unsend later.</div>
       <div class="acts"><button type="button" class="btn btn-primary btn-sm" data-action="dm-warn-send">Share</button><button type="button" class="btn btn-ghost btn-sm" data-action="dm-warn-edit">Edit</button>
       <label class="toggle" style="margin-left:auto"><input type="checkbox" id="dmNoRemind"> Don't remind me again</label></div></div></div>`; return; } }
   UI.dmWarnOk = false; $('#dmWarn').innerHTML = '';
-  if (UI.dmEdit) { dm.edit(c.id, UI.dmEdit, body); UI.dmEdit = null; ta.value = UI.drafts[c.id] = ''; grow(ta); dmRefresh(); toast('Message edited', 'edit'); return; }
-  const m = dm.send(c.id, body, UI.dmReply ? { replyTo: UI.dmReply } : {}); UI.dmReply = null; UI.drafts[c.id] = ''; ta.value = ''; grow(ta); UI.dmFresh = m.id;
+  if (f.dataset.sending) return;
+  f.dataset.sending = '1';
+  const editing = UI.dmEdit, reply = UI.dmReply;
+  let message;
+  try {
+    if (editing) {
+      if (await dm.edit(c.id, editing, body) === false) return;
+    } else {
+      message = await dm.send(c.id, body, reply ? { replyTo: reply } : {});
+      if (!message) return;
+    }
+  } finally { delete f.dataset.sending; }
+  if (UI.drafts[c.id]?.trim() === body) delete UI.drafts[c.id];
+  if (curConv()?.id !== c.id) return;
+  if (UI.dmEdit === editing) UI.dmEdit = null;
+  if (UI.dmReply === reply) UI.dmReply = null;
+  const boxNow = $('#dmBox');
+  if (boxNow?.value.trim() === body) { boxNow.value = ''; grow(boxNow); }
+  if (editing) { dmRefresh(); toast('Message edited', 'edit'); return; }
+  UI.dmFresh = message.id;
   if (c.status === 'request_out') { render(); if (CONFIG.demo) simRequest(c.id); } else { dmRefresh(); if (CONFIG.demo) simPeer(c.id); }
   const box = $('#dmMsgs'); if (box) box.scrollTop = box.scrollHeight; $('#dmBox')?.focus();
 };

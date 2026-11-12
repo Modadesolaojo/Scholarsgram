@@ -33,10 +33,20 @@ const hubMsg = e => (e && e.message) || 'Something went wrong. Please try again.
 const hubQueueSubs = () => CONFIG.demo ? S.hubSubs : S.hubSubs.filter(s => s.adminView);
 const hubCloud = {
   items: { at: 0, busy: false, sig: '' }, mine: { at: 0, busy: false, sig: '' }, queue: { at: 0, busy: false, sig: '' },
+  owner: null,
+  syncOwner() {
+    const owner = AUTH_SERVICE.user?.id || null;
+    if (owner === hubCloud.owner) return;
+    hubCloud.owner = owner;
+    for (const key of ['mine', 'queue']) hubCloud[key] = { at: 0, busy: false, sig: '' };
+    S.hubSubs = S.hubSubs.filter(sub => !sub.cloud && !sub.adminView);
+  },
   client() { return !CONFIG.demo && typeof authAvailable === 'function' && authAvailable() ? AUTH_SERVICE.client : null; },
   async rpc(name, args) {
     const c = hubCloud.client(); if (!c) throw new Error(SHARED_UNAVAILABLE);
+    const revision = AUTH_SERVICE.revision;
     const { data, error } = await c.rpc(name, args || {});
+    if (revision !== AUTH_SERVICE.revision) throw new Error('Your session changed. Please try again.');
     // Only messages we raise ourselves in SQL (P0001) are shown; anything else stays generic.
     if (error) throw new Error(error.code === 'P0001' ? error.message : 'Something went wrong. Please try again.');
     return data;
@@ -53,8 +63,14 @@ const hubCloud = {
     const rev = AUTH_SERVICE.revision; let changed = false;
     try {
       const rows = await fetchRows(), sig = JSON.stringify(rows);
-      if (rev === AUTH_SERVICE.revision && sig !== st.sig) { st.sig = sig; apply(Array.isArray(rows) ? rows : []); changed = true; }
-    } catch { /* keep what is on screen and retry after the back-off */ }
+      if (rev === AUTH_SERVICE.revision) {
+        changed = !!st.failed || sig !== st.sig;
+        st.failed = false;
+        if (sig !== st.sig) { st.sig = sig; apply(Array.isArray(rows) ? rows : []); }
+      }
+    } catch {
+      if (rev === AUTH_SERVICE.revision && !st.failed) { st.failed = true; changed = slot === 'items'; }
+    }
     st.busy = false;
     if (changed) render();
   },
@@ -182,6 +198,7 @@ function renderHub(r) {
   const key = it => it.type === 'event' ? it.eventAt : it.deadline || Infinity;
   L.sort(sort === 'newest' ? (a, b) => b.createdAt - a.createdAt : (a, b) => (isLiveNow(b) - isLiveNow(a)) || key(a) - key(b) || b.createdAt - a.createdAt);
   const live = hubPublished().find(isLiveNow);
+  const loadError = !CONFIG.demo && hubCloud.items.failed && !S.hubItems.length;
     const tabs = [['all', 'All'], ['opportunity', 'Opportunities'], ['event', 'Events'], ...(CONFIG.features.stories ? [['story', 'Stories']] : []), ['announcement', 'Updates'], ...(libVisible() ? [['library', 'Library']] : [])];
   counts.library = S.library.filter(x => x.status === 'approved' && x.showInLibrary).length;
   m.innerHTML = hubTabs(r) + `<div class="page-head"><div class="ptile">${I.hub}</div><div class="grow"><h1 class="page-title">Applications Hub</h1>
@@ -191,7 +208,7 @@ function renderHub(r) {
     <div class="toolbar" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" aria-selected="${tab === k}" class="chip ${tab === k ? 'on' : ''}" data-action="hub-tab" data-t="${k}">${l}<span class="cnt">${counts[k]}</span></button>`).join('')}</div>
     <div class="filters"><label class="search-in">${I.search}<input type="search" data-input="hub-q" value="${esc(UI.hubQ || '')}" placeholder="Search the Hub" aria-label="Search the Hub"></label>
       <select class="sel" data-change="hub-sort" aria-label="Sort"><option value="closing" ${sort === 'closing' ? 'selected' : ''}>Closing soon</option><option value="newest" ${sort === 'newest' ? 'selected' : ''}>Newest</option></select></div>
-      ${tab === 'library' ? libraryView() : tab === 'story' ? (L.length ? `<div class="story-grid">${L.map((it, i) => storyCard(it, i % 6)).join('')}</div><div class="story-cta">${mascotSVG({ size: 64, mood: 'happy' })}<div><b>Did ScholarsGram help you?</b><div class="sub">Share your story. It could be what gets someone else through.</div></div><a class="btn btn-primary btn-sm" href="#/hub/submit?type=story">${I.award}Share your story</a></div>` : emptyBox('award', 'No stories yet. Be the first to share one.<div style="margin-top:12px"><a class="btn btn-primary btn-sm" href="#/hub/submit?type=story">Share your story</a></div>', 'No stories yet'))
+      ${loadError ? emptyBox('alert', 'The Hub could not load. Check your connection and try again.') : tab === 'library' ? libraryView() : tab === 'story' ? (L.length ? `<div class="story-grid">${L.map((it, i) => storyCard(it, i % 6)).join('')}</div><div class="story-cta">${mascotSVG({ size: 64, mood: 'happy' })}<div><b>Did ScholarsGram help you?</b><div class="sub">Share your story. It could be what gets someone else through.</div></div><a class="btn btn-primary btn-sm" href="#/hub/submit?type=story">${I.award}Share your story</a></div>` : emptyBox('award', 'No stories yet. Be the first to share one.<div style="margin-top:12px"><a class="btn btn-primary btn-sm" href="#/hub/submit?type=story">Share your story</a></div>', 'No stories yet'))
         : L.length ? `<div class="hub-grid">${L.map(hcard).join('')}</div>` : emptyBox('search', 'Nothing matches. Try another tab or search.')}`;
     if (tab === 'story') initStoryMotion(m);
 }
