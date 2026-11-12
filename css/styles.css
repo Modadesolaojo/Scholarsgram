@@ -1356,11 +1356,8 @@ mark.pii{background:var(--rose-soft);color:var(--rose);border-radius:4px;padding
 
 /* v6.1 — tracker greeting */
 .greet{display:flex;align-items:center;gap:14px;padding:12px 12px 12px 10px;margin-bottom:16px;border-radius:var(--r3);
-  background:linear-gradient(110deg,color-mix(in srgb,var(--brand-soft) 90%,transparent),color-mix(in srgb,var(--violet-soft) 70%,transparent));border:1px solid color-mix(in srgb,var(--brand) 14%,var(--line));animation:greetIn .5s cubic-bezier(.34,1.56,.64,1)}
-@keyframes greetIn{from{opacity:0;transform:translateY(-8px)}}
+  background:linear-gradient(110deg,color-mix(in srgb,var(--brand-soft) 90%,transparent),color-mix(in srgb,var(--violet-soft) 70%,transparent));border:1px solid color-mix(in srgb,var(--brand) 14%,var(--line))}
 .greet-msc{flex:none;border-radius:50%;line-height:0;margin:-8px 0 -10px}
-.greet-msc .msc.hop{animation:hop .55s cubic-bezier(.3,1.6,.5,1)}
-@keyframes hop{30%{transform:translateY(-12px) scaleY(1.06)}60%{transform:translateY(2px) scaleY(.92) scaleX(1.06)}100%{transform:none}}
 .greet-tx{flex:1;min-width:0}
 .greet-hi{font-weight:700;font-size:17px;letter-spacing:-.015em}
 .greet-line{font-size:14px;color:var(--muted);margin-top:1px}
