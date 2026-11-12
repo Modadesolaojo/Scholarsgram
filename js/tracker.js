@@ -205,8 +205,8 @@ function renderApps(r) {
       <div class="grow"><h1 class="page-title">${name ? esc(name) + '\'s applications' : 'Your applications'}<button type="button" class="title-edit" data-action="tr-name" aria-label="Edit the name shown in your tracker">${I.edit}</button></h1>
         <p class="page-sub">${all.length ? `${all.filter(isActive).length} active · ${all.length} total` : 'Track every application in one place.'}
           <span class="sync-chip ${sync?.label === 'Synced' ? 'on' : ''}" style="margin-left:6px;vertical-align:1px" data-tracker-sync-status role="status">${sync ? (sync.label === 'Saved on this device' ? I.device : I.cloud) + sync.label : I.device + 'Saved on this device'}</span>
-          ${sync?.deviceOnly && sync.label !== 'Saved on this device' ? `<span class="sub"> · ${sync.deviceOnly} device only</span>` : ''}
-          ${sync?.label === 'Sync failed' && trackerCloud.allowed() ? '<button type="button" class="link-btn" data-action="tr-sync-review">Review sync</button>' : ''}</p></div>
+          <span class="sub" data-tracker-sync-details>${sync.deviceOnly && sync.label !== 'Saved on this device' ? ' · ' + sync.deviceOnly + ' device only' : ''}</span>
+          <button type="button" class="link-btn" data-action="tr-sync-review" ${sync.label === 'Sync failed' && trackerCloud.allowed() ? '' : 'style="display:none"'}>Review sync</button></p></div>
       <div class="row"><button type="button" class="btn btn-ghost" data-action="imp-open">${I.upload}<span class="hide-xs">Import</span></button><button type="button" class="btn btn-primary" data-action="tr-add">${I.plus}Add application</button></div>
     </div>
     ${trackerCloud.showOffer() ? `<section class="card panel" aria-label="Tracker account sync" style="margin-bottom:12px">
@@ -253,7 +253,7 @@ function listHTML(L) {
     ${L.map(a => { const p = progress(a);
       const on = sel && sel.has(a.id);
       return `<div class="tr-row ${on ? 'picked' : ''}" ${sel ? `role="checkbox" tabindex="0" data-action="sel-pick" data-id="${a.id}" aria-checked="${!!on}" aria-label="Select ${esc(a.title)}"` : 'role="listitem"'} ${sel ? '' : `data-nav="#/tracker/app/${a.id}"`}>
-        <div class="tr-main">${sel ? `<span class="tr-check" aria-hidden="true">${on ? I.check : ''}</span>` : ''}<div class="tr-tx"><div class="tr-title">${esc(a.title)}</div><div class="sub">${esc(applicationMeta(a))}</div><div class="tr-org">${catTag(a.category)}${prioHTML(a.priority)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(a.org || 'No organisation')}</span></div></div></div>
+        <div class="tr-main">${sel ? `<span class="tr-check" aria-hidden="true">${on ? I.check : ''}</span>` : ''}<div class="tr-tx"><div class="tr-title" title="${esc(a.title)}">${esc(a.title)}</div><div class="sub">${esc(applicationMeta(a))}</div><div class="tr-org">${catTag(a.category)}${prioHTML(a.priority)}<span title="${esc(a.org)}" style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(a.org || 'No organisation')}</span></div></div></div>
         <div class="tr-c">${stSelect(a)}</div>
         <div class="tr-c">${dueHTML(a.deadline, a.status)}</div>
         <div class="tr-c tr-prog">${p.total ? `<div class="bar"><i style="width:${p.pct}%"></i></div>${p.pct}%` : '<span class="faint">—</span>'}</div>

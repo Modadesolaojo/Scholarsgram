@@ -232,3 +232,17 @@ test('deleting an unacknowledged create retains a reviewable conflict if a cloud
   await page.getByRole('button',{name:'Remove account copy',exact:true}).click();
   await expect.poll(()=>server.db('account-a').apps.length).toBe(0);
 });
+
+test('header reports an active upload until the backend confirms it', async ({page}) => {
+  await guestData(page);
+  const id = await add(page);
+  let release;
+  server.delayNext(new Promise(resolve => { release = resolve; }));
+  try {
+    await page.evaluate(id => { trackerCloud.merge([id]); }, id);
+    await expect(page.locator('[data-tracker-sync-status]')).toHaveText('Syncing');
+    expect(server.db('account-a').apps).toHaveLength(0);
+  } finally { release(); }
+  await expect(page.locator('[data-tracker-sync-status]')).toHaveText('Synced');
+  await expect(page.locator('[data-action="tr-sync-review"]')).toBeHidden();
+});

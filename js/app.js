@@ -118,7 +118,7 @@ function guardUnavailableServices() {
   const unavailable = () => { toast(SHARED_UNAVAILABLE, 'lock'); return false; };
   const communityActions = new Set(["report","post","cohort","unblock","share-dm","share-pick","react","help-c","compose","profile","sort","disc-type","room-stage","csort","menu","save","hide","delete","share","quick-join","join","leave","stage","outcome","new-cohort","load-new","collapse","reply","cancel-reply","focus-comment","realias","dm","comment","nm-q","sh-q","adult-ok"]);
   const needsService = k => communityActions.has(k) || /^(auth-|acct-|c-|dm-|adm-|fb-|flag-|beta-|lib-|alias-|photo-)/.test(k)
-    || ['hub-submit', 'hub-withdraw', 'story-feature', 'sk-share', 'sl-share', 'sel-share', 'sv-feedback'].includes(k);
+    || ['hub-submit', 'hub-withdraw', 'story-feature', 'sv-feedback'].includes(k);
   for (const registry of [ACTIONS, FORMS, CHANGES, INPUTS]) {
     for (const k of Object.keys(registry)) {
       if (needsService(k) && !['acct-mode', 'acct-signout'].includes(k) && !(authAvailable() && AUTH_ACCOUNT_KEYS.has(k)) && !(HUB_LIVE_KEYS.has(k) && hubCloud.client()) && !(COHORT_LIVE_KEYS.has(k) && cohortCloud.live())) registry[k] = unavailable;
