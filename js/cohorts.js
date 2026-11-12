@@ -93,8 +93,9 @@ const iAmProven = id => S.journey[id]?.outcome === 'passed';
 const visiblePost = p => !p.hidden && !p.removed && !S.suspended.includes(p.alias) && opp(p.cohort);
 const stepsAhead = p => { const s = myStage(p.cohort); return s === null ? null : p.stage - s; };
 const canBeen = p => { const o = opp(p.cohort); return joinedIds().some(id => opp(id).type === o.type && (S.journey[id].stage > p.stage || (S.journey[id].stage === p.stage && S.journey[id].outcome))); };
-const daysLeft = o => Math.ceil((o.deadline - now()) / D);
+const daysLeft = o => o.open ? 99999 : Math.ceil((o.deadline - now()) / D);
 const countdown = o => { const d = daysLeft(o);
+  if (o.open) return `<span class="countdown">${I.clock}Always open</span>`;
   if (d < 0) return `<span class="countdown">${I.clock}Deadline passed</span>`;
   return `<span class="countdown ${d <= 10 ? 'urgent' : ''}">${I.clock}${d === 0 ? 'Due today' : d + ' day' + (d === 1 ? '' : 's') + ' left'}</span>`; };
 const total = o => o.total ?? o.dist.reduce((a, b) => a + b, 0);   // cloud cohorts send members already hidden below 5
@@ -218,7 +219,7 @@ const pulseHTML = () => {
 };
 function cohortsRight(r) {
   if (!signedIn() || !S.me) return '';
-  const next = joinedIds().map(opp).filter(o => daysLeft(o) >= 0).sort((a, b) => a.deadline - b.deadline)[0];
+  const next = joinedIds().map(opp).filter(o => !o.open && daysLeft(o) >= 0).sort((a, b) => a.deadline - b.deadline)[0];
   return `${next ? `<section class="panel"><h4>Next deadline</h4><a class="dl-big" href="#/cohorts/c/${next.id}">${esc(next.name)}</a><div class="sub">${esc(next.org)}</div><div class="dl-meta">${countdown(next)}${stagePill(next, myStage(next.id))}</div></section>` : ''}
     <section class="panel"><h4>Cohort pulse</h4><div id="pulse">${pulseHTML()}</div></section>
         <p class="note" style="padding:0 4px">${I.lock}<span>You appear as ${esc(S.me.alias)} with your stage. Your email is never shown; share more only if you want to.</span></p>`;
@@ -667,7 +668,7 @@ function newCohort() {
       <label class="lbl" for="nName">Opportunity name</label><input id="nName" class="field" maxlength="90" placeholder="e.g. Commonwealth Shared Scholarship" />
       <label class="lbl" for="nOrg">Organisation or institution</label><input id="nOrg" class="field" maxlength="90" placeholder="e.g. University of Leeds" />
       <div class="form-grid"><div><label class="lbl" for="nCycle">Cycle</label><input id="nCycle" class="field" maxlength="20" value="2027" /></div><div><label class="lbl" for="nDate">Deadline</label><input id="nDate" class="field" type="date" /></div></div>
-      <div class="err" id="nErr" role="alert"></div><p class="note">${I.shield}<span>In production this goes to the Applications Hub for review before the cohort opens.</span></p></div>
+      <div class="err" id="nErr" role="alert"></div><p class="note">${I.shield}<span>Your cohort opens straight away. Check the name first, so others applying can find the same room.</span></p></div>
     <div class="m-foot" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close">Cancel</button><button class="btn btn-primary" type="submit">Create and join</button></div></form>`);
   $('#nName').focus();
 }
@@ -689,14 +690,14 @@ FORMS.cohort = () => {
    ===================================================================== */
 const COHORT_LIVE_KEYS = new Set(['c-onboard', 'c-kind', 'c-track', 'c-sync', 'c-type', 'c-q', 'react', 'help-c', 'compose', 'sort', 'disc-type', 'room-stage',
   'csort', 'menu', 'save', 'hide', 'delete', 'report', 'share', 'quick-join', 'join', 'leave', 'stage', 'outcome', 'new-cohort', 'collapse', 'reply',
-  'cancel-reply', 'focus-comment', 'adult-ok', 'alias-open', 'alias-roll', 'alias-in', 'alias-change', 'post', 'comment']);
+  'cancel-reply', 'focus-comment', 'adult-ok', 'alias-open', 'alias-roll', 'alias-in', 'alias-change', 'post', 'comment', 'cohort']);
 const cohortCloud = {
   st: { at: 0, busy: false, loaded: false, failed: false, sig: '' }, owner: null, seen: {}, missing: {},
   live: () => !CONFIG.demo && !!hubCloud.client(),
   rpc: (n, a) => hubCloud.rpc(n, a),
   reset() { S.me = null; S.opps = []; S.posts = []; S.journey = {}; cohortCloud.st = { at: 0, busy: false, loaded: false, failed: false, sig: '' }; cohortCloud.seen = {}; cohortCloud.missing = {}; },
   meFrom(m) { return m && m.alias ? { alias: m.alias, joined: m.joined, dmPref: m.dm_pref, publicId: m.public_id, aliasChangedAt: m.alias_changed_at, aliasSince: m.alias_changed_at || m.joined, history: S.me?.history || [] } : null; },
-  oppFrom(c) { return { id: c.id, type: c.type, name: c.name, org: c.org, cycle: c.cycle, deadline: c.deadline || now() + 400 * D, dist: c.dist, small: c.small,
+  oppFrom(c) { return { id: c.id, type: c.type, name: c.name, org: c.org, cycle: c.cycle, deadline: c.deadline || 8e15, open: !c.deadline, general: !!c.general, dist: c.dist, small: c.small,
     total: c.members === null ? 1 : c.members }; },   // 1-4 members stay hidden: 1 only makes cnt() print "<5"
   journeyFrom(c) { return c.mine ? { stage: c.mine.stage, outcome: c.mine.outcome, since: c.mine.since, sync: !!c.mine.sync } : null; },
   apply(c) { const o = cohortCloud.oppFrom(c), i = S.opps.findIndex(x => x.id === o.id); if (i < 0) S.opps.push(o); else S.opps[i] = o;
@@ -787,7 +788,6 @@ const cohortCloud = {
         if (s > prev) { const tips = S.posts.filter(p => p.cohort === id && p.stage > s).length; toast(`Moved to ${stageName(o, s)}` + (tips ? `. ${tips} post${tips > 1 ? 's' : ''} from people ahead` : ''), 'up'); } else toast('Stage updated'); render(); }); },
     'outcome': a => cohortCloud.call(async () => { cohortCloud.apply(await cohortCloud.rpc('cohort_set_outcome', { p_cohort: a.dataset.id, p_outcome: a.dataset.o || null }));
       if (a.dataset.o === 'passed') toast('Congratulations! Your advice here now carries the Proven mark.', 'award'); render(); }),
-    'new-cohort': () => { toast('New cohorts open when an opportunity is approved in the Hub. Submit it there.', 'hub'); nav('#/hub/submit'); },
     'adult-ok': () => { if (!$('#adA').checked || !$('#adR').checked) { $('#adErr').textContent = !$('#adA').checked ? 'Cohorts is only for people aged 18 and over.' : 'Please agree to the Community Guidelines.'; return; }
       return cohortCloud.confirmEligibility().then(() => { closeModal(); render(); }, err => { $('#adErr').textContent = hubMsg(err); }); }
   },
@@ -796,6 +796,16 @@ const cohortCloud = {
       return cohortCloud.rpc('post_create', { p_cohort: $('#pCohort').value, p_kind: $('#pKind').value, p_title: title, p_body: $('#pBody').value.trim(), p_anon: $('#pAnon').checked }).then(p => {
         cohortCloud.mergePosts([p]); closeModal(); toast('Posted to ' + opp(p.cohort).name, 'check'); nav('#/cohorts/post/' + p.id); window.scrollTo({ top: 0 });
       }, err => { btn.disabled = false; toast(hubMsg(err), 'alert'); }); },
+    cohort: () => {
+      const name = $('#nName').value.trim(), org = $('#nOrg').value.trim(), dl = fromDateInput($('#nDate').value);
+      if (name.length < 3) return void ($('#nErr').textContent = 'Add the opportunity name (at least 3 characters).');
+      if (!org) return void ($('#nErr').textContent = 'Add the organisation or institution.');
+      if (!dl) return void ($('#nErr').textContent = 'Pick a deadline date.');
+      const dup = S.opps.find(o => !o.general && o.name.toLowerCase() === name.toLowerCase() && o.org.toLowerCase() === org.toLowerCase());
+      if (dup) { closeModal(); toast('That cohort already exists'); nav('#/cohorts/c/' + dup.id); return; }
+      return cohortCloud.rpc('cohort_create', { p_type: $('#nType').value, p_name: name, p_org: org, p_cycle: $('#nCycle').value.trim() || '-', p_deadline: new Date(dl).toISOString() })
+        .then(async c => { cohortCloud.apply(c); cohortCloud.apply(await cohortCloud.rpc('cohort_join', { p_cohort: c.id, p_stage: 0 })); closeModal(); toast('Cohort created', 'check'); nav('#/cohorts/c/' + c.id); },
+          err => { $('#nErr').textContent = hubMsg(err); }); },
     comment: f => {
       const ta = f.querySelector('textarea'), body = ta.value.trim(); if (!body) { ta.focus(); toast('Write something first'); return; }
       const p = post(route().id); if (!p) return; const parent = f.dataset.form === 'reply' ? f.dataset.id : null;
@@ -818,7 +828,7 @@ const cohortCloud = {
   },
   /* Called once from guardUnavailableServices(): swap the data-changing handlers for the server-backed ones. */
   install() { Object.assign(api, cohortCloud.api); Object.assign(ACTIONS, cohortCloud.actions); Object.assign(CHANGES, cohortCloud.changes);
-    FORMS.post = cohortCloud.forms.post; FORMS.comment = FORMS.reply = cohortCloud.forms.comment; FORMS.report = cohortCloud.forms.report; FORMS['alias-change'] = cohortCloud.forms['alias-change']; }
+    FORMS.post = cohortCloud.forms.post; FORMS.cohort = cohortCloud.forms.cohort; FORMS.comment = FORMS.reply = cohortCloud.forms.comment; FORMS.report = cohortCloud.forms.report; FORMS['alias-change'] = cohortCloud.forms['alias-change']; }
 };
 const cohortRpcAlias = alias => cohortCloud.rpc('alias_change', { p_alias: alias });
 
