@@ -238,7 +238,7 @@ function pipelineOverview() {
   return `<div class="page-head"><div class="ptile">${I.pipeline}</div><div class="grow"><h1 class="page-title">Pipeline</h1>
       <p class="page-sub">The work inside each application, ranked by what to do next.</p></div></div>` +
     (L.length ? L.map(({ a, na, p }) => `<article class="card pl-card" data-nav="#/tracker/app/${a.id}">
-        <div class="top-r"><span class="t">${esc(a.title)}</span>${catTag(a.category)}</div><div class="sub">${esc(applicationMeta(a))}${trackerCloud.badge(a.id)}</div>
+        <div class="top-r"><span class="t">${esc(a.title)}</span>${catTag(a.category)}</div><div class="sub">${esc(applicationMeta(a))}${trackerCloud.badge(a.id, { hideBrowser: true })}</div>
         <div class="row" style="margin-top:8px;gap:12px;flex-wrap:nowrap"><div class="bar" style="flex:1"><i style="width:${p.pct}%"></i></div><span class="sub" style="white-space:nowrap">${p.pct}% · ${p.done}/${p.total}</span>${dueHTML(a.deadline, a.status)}</div>
         ${na ? `<div class="na">${I.bolt}<span><b>${esc(na.task.title)}</b> · ${esc(na.why[0])}</span></div>` : ''}
       </article>`).join('')

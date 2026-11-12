@@ -243,7 +243,7 @@ function listHTML(L) {
     ${L.map(a => { const p = progress(a);
       const on = sel && sel.has(a.id);
       return `<div class="tr-row ${on ? 'picked' : ''}" ${sel ? `role="checkbox" tabindex="0" data-action="sel-pick" data-id="${a.id}" aria-checked="${!!on}" aria-label="Select ${esc(a.title)}"` : 'role="listitem"'} ${sel ? '' : `data-nav="#/tracker/app/${a.id}"`}>
-        <div class="tr-main">${sel ? `<span class="tr-check" aria-hidden="true">${on ? I.check : ''}</span>` : ''}<div class="tr-tx"><div class="tr-title">${esc(a.title)}</div><div class="sub">${esc(applicationMeta(a))}${typeof trackerCloud !== 'undefined' ? trackerCloud.badge(a.id) : ''}</div><div class="tr-org">${catTag(a.category)}${prioHTML(a.priority)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(a.org || 'No organisation')}</span></div></div></div>
+        <div class="tr-main">${sel ? `<span class="tr-check" aria-hidden="true">${on ? I.check : ''}</span>` : ''}<div class="tr-tx"><div class="tr-title">${esc(a.title)}</div><div class="sub">${esc(applicationMeta(a))}${typeof trackerCloud !== 'undefined' ? trackerCloud.badge(a.id, { hideBrowser: true }) : ''}</div><div class="tr-org">${catTag(a.category)}${prioHTML(a.priority)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(a.org || 'No organisation')}</span></div></div></div>
         <div class="tr-c">${stSelect(a)}</div>
         <div class="tr-c">${dueHTML(a.deadline, a.status)}</div>
         <div class="tr-c tr-prog">${p.total ? `<div class="bar"><i style="width:${p.pct}%"></i></div>${p.pct}%` : '<span class="faint">—</span>'}</div>
@@ -257,7 +257,7 @@ function boardHTML(L) {
     return `<section class="col ${c}" data-drop="${k}" aria-label="${l}"><div class="col-head"><i></i>${l}<span class="n">${col.length}</span></div>
       ${col.length ? col.map(a => { const p = progress(a);
         return `<article class="bcard" draggable="true" data-drag="${a.id}" data-nav="#/tracker/app/${a.id}" tabindex="0" aria-label="${esc(a.title)}">
-          <div class="t">${esc(a.title)}</div><div class="o">${esc(a.org)}</div><div class="sub">${esc(applicationMeta(a))}${trackerCloud.badge(a.id)}</div>
+          <div class="t">${esc(a.title)}</div><div class="o">${esc(a.org)}</div><div class="sub">${esc(applicationMeta(a))}${trackerCloud.badge(a.id, { hideBrowser: true })}</div>
           <div class="r">${catTag(a.category)}${prioHTML(a.priority)}</div>
           <div class="r">${dueHTML(a.deadline, a.status)}${p.total ? `<span class="sub">${p.pct}%</span>` : ''}</div>
           ${p.total ? `<div class="bar"><i style="width:${p.pct}%"></i></div>` : ''}

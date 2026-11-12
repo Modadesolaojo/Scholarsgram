@@ -306,9 +306,10 @@ const trackerCloud = (() => {
     return true;
   }
   const pending = () => failed || !ready || account()?.waiting || Object.values(account()?.meta || {}).some(m=>m.pending || m.deleted || m.error);
-  function badge(id) {
+  function badge(id, { hideBrowser = false } = {}) {
     if (!allowed() || !owner) return '';
     const meta = account().meta[id], cloud = meta?.approved;
+    if (hideBrowser && !cloud) return '';
     return '<span class="sync-chip '+(cloud && !pending()?'on':'')+'">'+(cloud?I.cloud:I.device)+(cloud?(meta.pending || meta.error || failed || !ready?'Not synced yet':'Account'):meta?.dbId?'This browser · account copy':'This browser')+'</span>';
   }
   function summary() { return !owner ? null : { label: pending() ? 'Not synced yet' : Object.values(account().meta).some(m=>m.approved)?'Synced':'This browser', clean: !pending() }; }
