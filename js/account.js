@@ -102,7 +102,7 @@ function accountPanel(a) {
       <button type="button" class="btn btn-ghost btn-sm" style="margin-top:10px" data-action="acct-merge" ${unsynced ? '' : 'disabled'}>${I.refresh}Review and merge records</button></div>
     ${a.role === 'admin' ? `<div class="acct-sec"><h4>Administration</h4><a class="btn btn-ghost btn-sm" href="#/admin" data-action="close-nav">${I.shield}Open admin</a></div>` : ''}
         ${betaSection()}
-    <div class="acct-sec"><h4>Support the vision</h4><p class="sub" style="margin:0 0 8px">Use it, share it, tell us what to fix. Donations open soon.</p><button type="button" class="btn btn-ghost btn-sm" data-action="support">${I.heart}Support</button></div>
+    <div class="acct-sec"><h4>Support the vision</h4><p class="sub" style="margin:0 0 8px">Use it, share it, tell us what to fix. Voluntary contributions are now available through Paystack.</p><button type="button" class="btn btn-ghost btn-sm" data-action="support">${I.heart}Support</button></div>
     <div class="acct-sec"><h4>Your data</h4><div class="row"><a class="link-btn" href="#/legal/data" data-action="legal" data-doc="data">How your data is handled</a><a class="link-btn" href="#/legal/guidelines" data-action="legal" data-doc="guidelines">Guidelines</a></div>
       <p class="help">Agreed ${S.consent ? fmtDate(S.consent.at) : '—'} · version ${LEGAL_VERSION}. To have your data removed, use Send feedback in Support the vision.</p></div>
     <div class="acct-sec row" style="justify-content:space-between"><button type="button" class="btn btn-ghost btn-sm" data-action="acct-signout">${I.logout}Sign out</button>
