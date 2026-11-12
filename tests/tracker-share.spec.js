@@ -122,9 +122,54 @@ test('backend rejection preserves the preview and reports the error', async ({co
   await page.click('[data-action="sk-share"]');
   const form = page.locator('[data-form="sk-share"]');
   await form.getByRole('button',{name:'Share',exact:true}).click();
-  await expect(page.locator('.toast').last()).toContainText('Posting temporarily unavailable.');
+  await expect(form.getByRole('alert')).toHaveText('Posting temporarily unavailable.');
   await expect(form).toBeVisible();
   await expect(form.getByRole('button',{name:'Share',exact:true})).toBeEnabled();
   await expect(page).toHaveURL(/#\/tracker\/analytics$/);
   expect(await page.evaluate(() => S.posts)).toEqual([]);
+});
+
+test('feed failure does not hide joined destinations and repeated confirmation sends one post', async ({context,page}) => {
+  await mockAuth(context,{session:true});
+  await tracker(page);
+  await page.evaluate(() => {
+    const rpc = AUTH_SERVICE.client.rpc;
+    AUTH_SERVICE.client.rpc = async (name,args) => {
+      if (name === 'feed') return {data:null,error:{code:'P0001',message:'Feed unavailable'}};
+      if (name === 'cohorts_list') {
+        const response = await rpc(name,args);
+        return {data:[...response.data,{...response.data[0],id:'not-joined',name:'Unjoined cohort',mine:null}],error:null};
+      }
+      if (name === 'post_create') await new Promise(resolve => { shareTest.release = resolve; });
+      return rpc(name,args);
+    };
+    cohortCloud.st.loaded = false;
+    cohortCloud.seen = {};
+  });
+  await page.click('[data-action="sel-start"]');
+  await page.click('[data-action="sel-all"]');
+  await page.click('[data-action="sel-share"]');
+  const form = page.locator('[data-form="sl-share"]');
+  await expect(form.locator('select option')).toHaveCount(1);
+  await expect(form.locator('select')).toHaveValue('cohort-test');
+  await form.evaluate(f => { f.requestSubmit(); f.requestSubmit(); });
+  await expect(form.getByRole('button',{name:'Share',exact:true})).toBeDisabled();
+  await page.evaluate(() => shareTest.release());
+  await expect(page).toHaveURL(/#\/cohorts\/post\/shared-post$/);
+  await expect(page.locator('#main')).toContainText("Where I'm applying this cycle");
+  expect(await page.evaluate(() => shareTest.writes.length)).toBe(1);
+});
+
+test('going offline before confirmation keeps the draft and sends no write', async ({context,page}) => {
+  await mockAuth(context,{session:true});
+  await tracker(page);
+  await page.evaluate(() => nav('#/tracker/analytics'));
+  await page.click('[data-action="sk-share"]');
+  const form = page.locator('[data-form="sk-share"]');
+  await form.locator('textarea').fill('My explicitly written share draft');
+  await context.setOffline(true);
+  await form.getByRole('button',{name:'Share',exact:true}).click();
+  await expect(form.getByRole('alert')).toContainText('offline');
+  await expect(form.locator('textarea')).toHaveValue('My explicitly written share draft');
+  expect(await page.evaluate(() => shareTest.writes)).toHaveLength(0);
 });
