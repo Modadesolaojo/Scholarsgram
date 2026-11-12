@@ -261,6 +261,22 @@ const trackerCloud = (() => {
     const serial=epoch;
     try {
       const meta=await latestConflict(id,serial); check(serial);
+      if (meta.deleted && meta.conflictIncomplete) {
+        confirmModal({
+          title: 'Remove the incomplete account copy?',
+          body: 'The application was deleted on this device, but an interrupted upload left a partial copy in the account.',
+          ok: 'Remove account copy',
+          danger: true
+        }, () => {
+          if (serial !== epoch || !allowed()) return;
+          meta.revision = meta.conflictRevision;
+          delete meta.conflict;
+          meta.error = null;
+          persist(true);
+          flush();
+        });
+        return;
+      }
       if(meta.conflictIncomplete) {toast('The account copy is still transferring. Your local change is kept. Not synced yet.','alert');return;}
       confirmModal({title:'Use the account copy?',body:'Your local change will stay in recovery data on this device. Cancel keeps it pending. To keep your local version instead, select it in Review and merge records.',ok:'Use account copy'},()=>{
         if(serial!==epoch||!allowed())return;
@@ -313,7 +329,7 @@ const trackerCloud = (() => {
       if (download || !ready || ac.waiting) await pull(serial);
       for (const [id,meta] of Object.entries(ac.meta)) if (meta.deleted && !meta.conflict) {
         try {
-          if (!meta.dbId) {
+          if (!meta.dbId || !Number.isInteger(meta.revision)) {
             // An interrupted create may have reached the server. Require review if its outcome is unknown.
             const rows = await request(AUTH_SERVICE.client.from('applications').select('id').eq('local_id', id), serial);
             if (rows.length) {

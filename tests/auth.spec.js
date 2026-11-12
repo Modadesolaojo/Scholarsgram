@@ -59,7 +59,10 @@ test('log in, own profile projection, eligibility RPC and display-name save; no 
   const columns=await page.evaluate(()=>window.__authCalls.filter(x=>x.method==='profile-select').map(x=>x.args));
   expect(columns.every(x=>!x.includes('user_id')&&!x.includes('email')&&!x.includes('*'))).toBe(true);
   expect(await page.evaluate(()=>window.__authCalls.filter(x=>x.method==='tracker-write'))).toEqual([]);
-  await expect(page.locator('[data-action="acct-merge"]')).toBeDisabled();
+  await expect(page.locator('[data-action="acct-merge"]')).toBeEnabled();
+  await page.locator('[data-action="acct-merge"]').click();
+  await expect(page.locator('[name="syncNew"]')).not.toBeChecked();
+  expect(await page.evaluate(()=>window.__authCalls.filter(x=>x.method==='tracker-write'))).toEqual([]);
   await page.evaluate(()=>{closeModal();ACTIONS['tr-name']();});
   await page.fill('[data-form="tr-name"] input[name="name"]','Tracker Owner');
   await page.locator('[data-form="tr-name"] button[type="submit"]').click();

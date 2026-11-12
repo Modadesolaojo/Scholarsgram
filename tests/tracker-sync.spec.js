@@ -214,3 +214,21 @@ test('a device copy edited under another account waits for explicit conflict res
   expect(server.db('account-b').apps).toHaveLength(0);
   expect(await page.evaluate(id=>appById(id).notes,id)).toBe('Edited outside account A');
 });
+
+test('deleting an unacknowledged create retains a reviewable conflict if a cloud row exists', async ({page}) => {
+  await guestData(page);
+  const id = await add(page);
+  server.failNext(q=>q.table==='tracker_write_application');
+  expect((await merge(page,[id])).complete).toBe(false);
+  const request = writes().find(q=>q.table==='tracker_write_application');
+  expect((await server.api(request)).error).toBeNull();
+  await page.evaluate(id=>trApi.remove(id,{cloudConfirmed:true}),id);
+  await page.reload();
+  await expect.poll(()=>page.evaluate(id=>!!S.trackerCloud.accounts['account-a'].meta[id].conflict,id)).toBe(true);
+  expect(server.db('account-a').apps).toHaveLength(1);
+  expect(writes().some(q=>q.table==='tracker_delete_application')).toBe(false);
+  expect(await page.evaluate(id=>S.trackerCloud.accounts['account-a'].meta[id].conflictLocal.title,id)).toBe('My admission');
+  await page.evaluate(id=>trackerCloud.reviewConflict(id),id);
+  await page.getByRole('button',{name:'Remove account copy',exact:true}).click();
+  await expect.poll(()=>server.db('account-a').apps.length).toBe(0);
+});
