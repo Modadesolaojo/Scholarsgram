@@ -256,7 +256,8 @@ function productionState(s) {
 function stateToPersist() {
   if (CONFIG.demo) return S;
   return { ...S, ...preservedRemote, ...(typeof trackerCloud !== 'undefined' ? trackerCloud.storage() : {}), hubSubs: [...preservedSubs, ...S.hubSubs.filter(x => !x.cloud)],
-    me: null, opps: [], posts: [], journey: {} };   // Cohorts data lives on the server in production
+    me: null, opps: [], posts: [], journey: {},
+    dm: { receipts: S.dm?.receipts !== false, shareReminder: S.dm?.shareReminder, blocked: [], convs: [] } };   // Cohorts data lives on the server in production
 }
 const persist = (immediate = false) => { if (typeof trackerCloud !== 'undefined') trackerCloud.capture(); clearTimeout(saveT); const save = () => { try { localStorage.setItem(STORE, JSON.stringify(stateToPersist())); } catch { console.warn('Save failed'); } }; if (immediate === true) save(); else saveT = setTimeout(save, 120); };
 function freshState() {
