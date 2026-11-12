@@ -17,7 +17,9 @@ test('vendored SDK uses the publishable key and real Auth/profile HTTP call shap
     return route.fulfill({status:404,headers,body:'{}'});
   });
   await page.goto('https://scholarsgram.vercel.app/');
-  await page.locator('.ld-cta [data-action="land-signin"]').click();await page.fill('#acEmail',user.email);await page.fill('#pw-password','Correct123');
+  await page.locator('.ld-cta [data-action="land-signin"]').click();
+  await expect(page.locator('#acEmail')).toBeFocused();
+  await page.fill('#acEmail',user.email);await page.fill('#pw-password','Correct123');
   await page.locator('[data-form="auth-login"] button[type="submit"]').click();
   await expect.poll(()=>page.evaluate(()=>signedIn())).toBe(true);
   await expect.poll(()=>page.evaluate(()=>S.account?.name)).toBe('SDK Owner');
