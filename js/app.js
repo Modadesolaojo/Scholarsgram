@@ -6,8 +6,9 @@ function render() {
   if (!CONFIG.demo) { cohortCloud.syncOwner(); hubCloud.syncOwner(); }
   const r = route();
   const authenticated = SESSION_ROUTING.isAuthenticated();
-  const publicEntry = isRootEntry() && !authenticated;
-  const needsConsent = !isRootEntry() && r.p === 'tracker' && !authenticated && !hasCurrentConsent();
+  const offlineTracker = trackerCloud.offlineWorkspace() && r.p === 'tracker';
+  const publicEntry = isRootEntry() && !authenticated && !offlineTracker;
+  const needsConsent = !isRootEntry() && r.p === 'tracker' && !authenticated && !offlineTracker && !hasCurrentConsent();
   renderShell(r, !publicEntry && !needsConsent);
   // Do not prepare or mutate a guest workspace while its public landing is shown.
   if (!publicEntry && !needsConsent) {
@@ -132,7 +133,18 @@ function guardUnavailableServices() {
 }
 /* boot: resolve the SDK session before the first root routing decision. */
 loadState();
-authBoot().then(() => {
+if (!CONFIG.demo && navigator.onLine !== false && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => { /* local records remain available in this tab */ });
+}
+const trackerBoot = authBoot();
+setTimeout(() => {
+  if (!AUTH_SERVICE.ready && !isRootEntry() && route().p === 'tracker' && hasCurrentConsent()) {
+    guardUnavailableServices();
+    render();
+    finishSplash();
+  }
+}, 1200);
+trackerBoot.then(() => {
   guardUnavailableServices();
   render();
   if (!CONFIG.demo) { hubCloud.loadItems(true); cohortCloud.load(true); }
