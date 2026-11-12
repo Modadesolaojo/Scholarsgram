@@ -716,7 +716,7 @@ const cohortCloud = {
   async load(force) {
     const st = cohortCloud.st;
     if (!cohortCloud.live() || !AUTH_SERVICE.user || !S.account || st.busy || (!force && st.loaded && Date.now() - st.at < 20000)) return;
-    if (cohortCloud.owner !== AUTH_SERVICE.user.id) { cohortCloud.reset(); cohortCloud.owner = AUTH_SERVICE.user.id; }
+    if (cohortCloud.owner !== AUTH_SERVICE.user.id) { cohortCloud.reset(); admCloud.reset(); cohortCloud.owner = AUTH_SERVICE.user.id; }
     const s0 = cohortCloud.st; s0.busy = true; s0.at = Date.now(); const rev = AUTH_SERVICE.revision; let changed = false;
     try {
       const [me, cohorts] = await Promise.all([cohortCloud.rpc('community_me'), cohortCloud.rpc('cohorts_list')]);
