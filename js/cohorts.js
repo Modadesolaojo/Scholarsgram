@@ -753,19 +753,20 @@ const cohortCloud = {
     const s0 = cohortCloud.st; s0.busy = true; s0.at = Date.now(); const rev = AUTH_SERVICE.revision; let changed = false;
     try {
       const [me, cohorts] = await Promise.all([cohortCloud.rpc('community_me'), cohortCloud.rpc('cohorts_list')]);
-      const ready = me && me.alias && S.account.eligible;
-      const home = ready ? await cohortCloud.rpc('feed', { p_scope: 'home', p_limit: 50 }) : [];
       if (rev === AUTH_SERVICE.revision) {
-        const sig = JSON.stringify([me, cohorts, home]);
+        const sig = JSON.stringify([me, cohorts]);
         S.me = cohortCloud.meFrom(me); if (S.me) S.dm.receipts = S.me.readReceipts;
-        S.opps = []; S.journey = {}; (cohorts || []).forEach(cohortCloud.apply); cohortCloud.mergePosts(home || []);
+        S.opps = []; S.journey = {}; (cohorts || []).forEach(cohortCloud.apply);
         changed = sig !== s0.sig || !s0.loaded; s0.sig = sig; s0.loaded = true; s0.failed = false;
       }
-    } catch { if (!s0.loaded) { s0.failed = true; changed = true; } }
+    } catch { s0.failed = true; changed = !s0.loaded; }
     s0.busy = false;
     if (rev !== AUTH_SERVICE.revision) return;
     if (changed) render();
-    if (s0.loaded && S.me && S.account?.eligible) { dmCloud.subscribe(); dmCloud.refresh(); }
+    if (s0.loaded && S.me && S.account?.eligible) {
+      cohortCloud.fetch('home', { p_scope: 'home', p_limit: 50 });
+      dmCloud.subscribe(); dmCloud.refresh();
+    }
   },
   async fetch(key, args) {
     const s = cohortCloud.seen[key];
@@ -791,6 +792,9 @@ const cohortCloud = {
     else if (r.v === 'messages') { dmCloud.refresh(); if (r.id) dmCloud.thread(r.id).then(ch => ch && dmCloud.paint()); }
   },
   async shareDestinations() {
+    if (!CONFIG.demo && navigator.onLine === false) {
+      toast('You’re offline. Connect to the internet to share to Cohorts.', 'alert'); return [];
+    }
     if (!signedIn()) {
       toast('Sign in to share with your cohorts', 'lock'); openAccount('login'); return [];
     }
@@ -799,10 +803,10 @@ const cohortCloud = {
         toast('Cohorts could not load. Check your connection and try again.', 'alert'); return [];
       }
       const revision = AUTH_SERVICE.revision;
-      if (!cohortCloud.st.loaded) await cohortCloud.load(true);
+      await cohortCloud.load(true);
       if (revision !== AUTH_SERVICE.revision) return [];
-      if (!cohortCloud.st.loaded) {
-        toast(cohortCloud.st.busy ? 'Cohorts are loading. Try again in a moment.' : 'Cohorts could not load. Check your connection and try again.', 'alert');
+      if (!cohortCloud.st.loaded || cohortCloud.st.failed) {
+        toast('Could not refresh your joined cohorts. Check your connection and try again.', 'alert');
         return [];
       }
     }
@@ -813,16 +817,28 @@ const cohortCloud = {
     if (!ids.length) { closeModal(); nav('#/cohorts/discover'); toast('Join a cohort first', 'compass'); }
     return ids;
   },
+  sharing: false,
   async shareTrackerPost(form, attachment, onSuccess) {
     const button = form.querySelector('button[type="submit"]');
     if (button.disabled || !form.isConnected) return;
+    const error = form.querySelector('[data-share-error]');
+    error.hidden = false;
+    if (navigator.onLine === false) {
+      error.textContent = 'You’re offline. Your draft is still here. Reconnect to share.'; return;
+    }
+    if (cohortCloud.sharing) {
+      error.textContent = 'A share is already being sent. Wait for it to finish.'; return;
+    }
     const cohort = form.elements.cohort.value;
     if (!signedIn() || !S.account?.eligible || !S.me || !joinedIds().includes(cohort)) {
-      toast('Choose a cohort you have joined and try again.', 'alert'); return;
+      error.textContent = 'Choose a cohort you have joined and try again.'; return;
     }
     const title = form.elements.title.value.trim();
     const body = form.elements.body.value.trim() || (attachment.p_chart ? 'Application progress snapshot' : 'Application list');
-    button.disabled = true;
+    error.textContent = '';
+    error.hidden = true;
+    form.setAttribute('aria-busy', 'true');
+    button.disabled = cohortCloud.sharing = true;
     try {
       const p = await cohortCloud.rpc('post_create', {
         p_cohort: cohort, p_kind: attachment.p_chart ? 'Progress' : 'List',
@@ -832,10 +848,13 @@ const cohortCloud = {
       cohortCloud.mergePosts([p]);
       if (!form.isConnected) return;
       onSuccess?.();
-      closeModal(); toast('Shared to ' + opp(cohort).name, 'check'); nav('#/cohorts/post/' + p.id);
-    } catch (error) {
-      if (form.isConnected) toast(hubMsg(error), 'alert');
-    } finally { button.disabled = false; }
+      closeModal(); toast('Shared to ' + (opp(cohort)?.name || 'Cohorts'), 'check'); nav('#/cohorts/post/' + p.id);
+    } catch (failure) {
+      if (form.isConnected) { error.hidden = false; error.textContent = hubMsg(failure); }
+    } finally {
+      form.removeAttribute('aria-busy');
+      button.disabled = cohortCloud.sharing = false;
+    }
   },
   async confirmEligibility() {
     const { error } = await AUTH_SERVICE.client.rpc('confirm_eligibility', { p_adult: true, p_guidelines: true });
