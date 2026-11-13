@@ -80,17 +80,16 @@ async function shareSankeyModal(snapshot=false) {
   if (!ids.length || location.hash !== origin) return;
   const context = currentSankeyContext(snapshot);
   if (!context.apps.length) { toast('There are no applications to share.', 'alert'); return; }
-  // The server's chart schema accepts category/status pairs only.
-  const snap = CONFIG.demo ? shareChartData(context) : context.apps.slice(0, 200).map(a => [a.category, a.status]);
+  const snap = shareChartData({...context, apps: context.apps.slice(0, 200)});
   UI.skShareData = snap;
   modal(`<form class="modal" data-form="sk-share" role="dialog" aria-modal="true" aria-labelledby="ssT" style="max-width:600px"><div class="m-head"><h3 id="ssT">Share your journey</h3>${xBtn}</div>
     <div class="m-body"><div class="sk-prev">${sharedSankeyHTML(snap)}</div>
-      <p class="note" style="margin:8px 0 12px">${I.shield}<span>${CONFIG.demo && context.names?'Programme titles, categories, current stages, years and attempts are shared. Never emails, IDs, notes, links or documents.':'Only categories and current stages are shared. Never titles, organisations, deadlines or notes.'}</span></p>
-      ${!CONFIG.demo && context.apps.length > 200 ? '<p class="help">Only the first 200 applications are included in this chart.</p>' : ''}
+      <p class="note" style="margin:8px 0 12px">${I.shield}<span>${context.names?'Programme titles, categories, current stages, years and attempts are shared. Never emails, IDs, notes, links or documents.':'Only categories and current stages are shared. Never titles, organisations, deadlines or notes.'}</span></p>
+      ${context.apps.length > 200 ? '<p class="help">Only the first 200 applications are included in this chart.</p>' : ''}
       <label class="lbl" for="skCohort">Post to</label><select id="skCohort" name="cohort" class="field">${ids.map(id => `<option value="${id}">${esc(opp(id).name)}</option>`).join('')}</select>
       <label class="lbl" for="skTitle">Title</label><input id="skTitle" name="title" class="field" maxlength="200" value="My application journey so far">
       <label class="lbl" for="skBody">Add a note <span class="opt">optional</span></label><textarea id="skBody" name="body" class="field" rows="3" maxlength="2000" placeholder="What's working, what's stuck, what you'd do differently"></textarea>
-      <label class="toggle" style="margin-top:12px"><input type="checkbox" name="anon"> Post without my pseudonym</label></div>
+      <label class="toggle" style="margin-top:12px"><input type="checkbox" name="anon"> Post without my pseudonym</label><div class="err" data-share-error role="alert" hidden></div></div>
     <div class="m-foot" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close">Cancel</button><button type="submit" class="btn btn-primary">${I.send}Share</button></div></form>`);
 }
 FORMS['sk-share'] = f => {
@@ -102,7 +101,14 @@ FORMS['sk-share'] = f => {
   closeModal(); toast('Shared to ' + opp(p.cohort).name, 'check'); nav('#/cohorts/post/' + p.id);
 };
 function shareChartData(context) {
-  return context.names ? snapshotCopy(context.apps) : context.apps.map(a=>[a.category,a.status]);
+  if (!context.names) return context.apps.map(a => [a.category, a.status]);
+  const snapshot = snapshotCopy(context.apps);
+  return {...snapshot, apps: snapshot.apps.map(a => {
+    const {title, category, status, cycleYear, attempt} = a;
+    return {title: Array.from(title).slice(0, 200).join(''), category, status,
+      ...(Number.isInteger(cycleYear) && cycleYear >= 1990 && cycleYear <= 2100 ? {cycleYear} : {}),
+      ...(Number.isInteger(attempt) && attempt >= 1 && attempt <= 10 ? {attempt} : {})};
+  })};
 }
 function sharedSankeyHTML(chart) {
   const named=chart?.kind==='current-stage-snapshot',apps=named?chart.apps:chart.map(a=>Array.isArray(a)?{category:a[0],status:a[1]}:{category:a.category,status:a.status});
