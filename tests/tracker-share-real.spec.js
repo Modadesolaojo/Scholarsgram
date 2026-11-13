@@ -4,18 +4,26 @@ const { serve } = require('./serve.cjs');
 
 const { TEST_SUPABASE_URL: url, TEST_SUPABASE_PUBLISHABLE_KEY: key,
   TEST_COHORTS_EMAIL: email, TEST_COHORTS_PASSWORD: password, TEST_COHORT_ID: cohort } = process.env;
+const appOrigin = 'https://scholarsgram.vercel.app';
 const isolatedTestUrl = 'https://ehhllxmhkigwaviicazp.supabase.co';
+
+test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off', video: 'off' });
 
 test('isolated Supabase: Tracker list and chart publish and reload in Cohorts', async ({ context, page }) => {
   test.skip(!url || !key || !email || !password || !cohort, 'Provide isolated project config and an eligible verified fixture account with a joined test cohort.');
   expect(url).toBe(isolatedTestUrl);
   test.setTimeout(90000);
+  // Playwright runs the most recently registered matching route first.
   await serve(context);
   await context.route(isolatedTestUrl + '/**', route => route.continue());
-  await context.route('**/config.js', route => route.fulfill({contentType:'application/javascript',
+  await context.route(appOrigin + '/config.js', route => route.fulfill({contentType:'application/javascript',
     body:'window.SCHOLARSGRAM_CONFIG=' + JSON.stringify({url,publishableKey:key}) + ';'}));
-  await page.goto('https://scholarsgram.vercel.app');
+  await page.goto(appOrigin);
   await page.locator('#splash').waitFor({state:'detached'});
+  expect(await page.evaluate(expected => ({
+    configured: window.SCHOLARSGRAM_CONFIG?.url === expected && !!window.SCHOLARSGRAM_CONFIG?.publishableKey,
+    initialized: authAvailable()
+  }), isolatedTestUrl)).toEqual({configured:true, initialized:true});
   const ready = await page.evaluate(async ({email,password,cohort}) => {
     const auth = await AUTH_SERVICE.client.auth.signInWithPassword({email,password});
     if (auth.error) return false;
@@ -31,14 +39,22 @@ test('isolated Supabase: Tracker list and chart publish and reload in Cohorts', 
   });
   const created = [];
   try {
-    for (const kind of ['list','chart']) {
+    for (const kind of ['list','chart','snapshot']) {
       if (kind === 'list') {
         await page.click('[data-action="sel-start"]');
         await page.click('[data-action="sel-all"]');
         await page.click('[data-action="sel-share"]');
       } else {
-        await page.evaluate(() => nav('#/tracker/analytics'));
+        if (kind === 'snapshot') {
+          await page.evaluate(() => nav('#/tracker'));
+          await page.click('[data-action="sel-start"]');
+          await page.click('[data-action="sel-all"]');
+          await page.click('[data-action="sel-snapshot"]');
+          await page.click('#modalRoot [data-action="sk-share"]');
+        } else {
+          await page.evaluate(() => nav('#/tracker/analytics'));
         await page.click('[data-action="sk-share"]');
+        }
       }
       const form = page.locator(kind === 'list' ? '[data-form="sl-share"]' : '[data-form="sk-share"]');
       await form.locator('select').selectOption(cohort);
@@ -50,6 +66,7 @@ test('isolated Supabase: Tracker list and chart publish and reload in Cohorts', 
       created.push(id);
       const row = await page.evaluate(id => cohortCloud.rpc('post_get',{p_post:id}), id);
       expect(row).toMatchObject({id,title,cohort,kind:kind === 'list' ? 'List' : 'Progress'});
+      if (kind === 'snapshot') expect(row.chart).toMatchObject({kind:'current-stage-snapshot',apps:[{title:'Share fixture programme'}]});
       expect(JSON.stringify(row)).not.toContain('Private fixture note');
       await page.reload();
       await expect(page.locator('#main')).toContainText(title);
