@@ -255,11 +255,12 @@ function productionState(s) {
 }
 function stateToPersist() {
   if (CONFIG.demo) return S;
-  return { ...S, ...preservedRemote, ...(typeof trackerCloud !== 'undefined' ? trackerCloud.storage() : {}), hubSubs: [...preservedSubs, ...S.hubSubs.filter(x => !x.cloud)],
-    me: null, opps: [], posts: [], journey: {},
-    dm: { receipts: S.dm?.receipts !== false, shareReminder: S.dm?.shareReminder, blocked: [], convs: [] } };   // Cohorts data lives on the server in production
+  return { ...S, me: null, opps: [], posts: [], journey: {},
+    dm: { receipts: true, shareReminder: S.dm?.shareReminder, blocked: [], convs: [] },
+    ...preservedRemote, ...(typeof trackerCloud !== 'undefined' ? trackerCloud.storage() : {}),
+    hubSubs: [...preservedSubs, ...S.hubSubs.filter(x => !x.cloud)] };
 }
-const persist = (immediate = false) => { if (typeof trackerCloud !== 'undefined') trackerCloud.capture(); clearTimeout(saveT); const save = () => { try { localStorage.setItem(STORE, JSON.stringify(stateToPersist())); } catch { console.warn('Save failed'); } }; if (immediate === true) save(); else saveT = setTimeout(save, 120); };
+const persist = (immediate = false) => { const queued = typeof trackerCloud !== 'undefined' && trackerCloud.capture(); clearTimeout(saveT); const save = () => { try { localStorage.setItem(STORE, JSON.stringify(stateToPersist())); } catch { console.warn('Save failed'); } }; if (immediate === true || queued) save(); else saveT = setTimeout(save, 120); };
 function freshState() {
   return v6Defaults({
     v: 6, trackerVersion: 1, started: false, guestName: '', theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
@@ -301,7 +302,9 @@ const UI = { menu: null };
 const route = () => {
   const raw = location.hash.replace(/^#\/?/, '');
   const [path, qs] = raw.split('?');
-  const h = path.split('/').filter(Boolean).map(decodeURIComponent);
+  const h = path.split('/').filter(Boolean).map(segment => {
+    try { return decodeURIComponent(segment); } catch { return segment; }
+  });
   const q = new URLSearchParams(qs || '');
   const top = h[0] || 'tracker';
   if (top === 'tracker') {

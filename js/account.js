@@ -77,7 +77,7 @@ function drawAccount() {
     const eligible = $('[data-change="acct-eligible"]');
     if (eligible && (!authVerified() || a?.eligible)) eligible.disabled = true;
     if (!authVerified()) $$('[data-form="acct-name"] button[type="submit"]').forEach(b => { b.disabled = true; });
-    const merge = $('[data-action="acct-merge"]'); if (merge) merge.disabled = !trackerCloud.allowed() || !trackerCloud.candidates().length;
+    const merge = $('[data-action="acct-merge"]'); if (merge) merge.disabled = !trackerCloud.allowed();
     if (M === 'reset' && (!AUTH_SERVICE.recovery || !authVerified())) {
       $$('#modalRoot button[type="submit"]').forEach(b => { b.disabled = true; });
     }
@@ -99,10 +99,10 @@ function accountPanel(a) {
       ${S.me ? `<div class="mini-row" style="padding-bottom:0">${avatar(S.me.alias, 'sm')}<span class="grow"><span class="t" style="display:block">${esc(S.me.alias)}</span><span class="s" style="display:block">Your Cohorts pseudonym</span></span><a class="link-btn" href="#/cohorts/me" data-action="close-nav">Profile</a></div>` : ''}</div>
     <div class="acct-sec"><h4>ApplyTracker cloud copy</h4><p class="sub" style="margin:0 0 10px">Local records stay on this device until you review and merge them with your account.</p>
       <div class="row"><span class="sync-chip">${I.device}${unsynced} on this device only</span><span class="sync-chip on">${I.cloud}${synced} in your account</span></div>
-      <button type="button" class="btn btn-ghost btn-sm" style="margin-top:10px" data-action="acct-merge" ${unsynced ? '' : 'disabled'}>${I.refresh}Review and merge records</button></div>
+      <button type="button" class="btn btn-ghost btn-sm" style="margin-top:10px" data-action="acct-merge" ${(CONFIG.demo ? unsynced : trackerCloud.allowed()) ? '' : 'disabled'}>${I.refresh}Review and merge records</button></div>
     ${a.role === 'admin' ? `<div class="acct-sec"><h4>Administration</h4><a class="btn btn-ghost btn-sm" href="#/admin" data-action="close-nav">${I.shield}Open admin</a></div>` : ''}
         ${betaSection()}
-    <div class="acct-sec"><h4>Support the vision</h4><p class="sub" style="margin:0 0 8px">Use it, share it, tell us what to fix. Donations open soon.</p><button type="button" class="btn btn-ghost btn-sm" data-action="support">${I.heart}Support</button></div>
+    <div class="acct-sec"><h4>Support the vision</h4><p class="sub" style="margin:0 0 8px">Use it, share it, tell us what to fix. Voluntary contributions are now available through Paystack.</p><button type="button" class="btn btn-ghost btn-sm" data-action="support">${I.heart}Support</button></div>
     <div class="acct-sec"><h4>Your data</h4><div class="row"><a class="link-btn" href="#/legal/data" data-action="legal" data-doc="data">How your data is handled</a><a class="link-btn" href="#/legal/guidelines" data-action="legal" data-doc="guidelines">Guidelines</a></div>
       <p class="help">Agreed ${S.consent ? fmtDate(S.consent.at) : '—'} · version ${LEGAL_VERSION}. To have your data removed, use Send feedback in Support the vision.</p></div>
     <div class="acct-sec row" style="justify-content:space-between"><button type="button" class="btn btn-ghost btn-sm" data-action="acct-signout">${I.logout}Sign out</button>
@@ -140,7 +140,8 @@ function mergeModal() {
   const L = CONFIG.demo ? S.apps.filter(a => !a.synced) : trackerCloud.candidates();
   modal(`<form class="modal" data-form="acct-merge" role="dialog" aria-modal="true" aria-labelledby="mgT"><div class="m-head"><h3 id="mgT">Review and merge records</h3>${xBtn}</div>
     <div class="m-body"><p class="sub" style="margin:0 0 8px;font-size:14px">Choose which applications on this device to copy into your account. Nothing is uploaded until you merge.</p>
-      <div class="pick-list">${L.map(a => `<label class="pick"><input type="checkbox" name="ids" value="${a.id}" checked style="accent-color:var(--brand);width:18px;height:18px"><span class="grow"><span class="t" style="display:block">${esc(a.title)}</span><span class="o" style="display:block">${CATS[a.category].label} · ${ST[a.status].label}</span></span></label>`).join('')}</div>
+      <div class="pick-list">${L.map(a => `<label class="pick"><input type="checkbox" name="ids" value="${esc(a.id)}" checked style="accent-color:var(--brand);width:18px;height:18px"><span class="grow"><span class="t" style="display:block">${esc(a.title)}</span><span class="o" style="display:block">${CATS[a.category].label} · ${ST[a.status].label}</span></span></label>`).join('')}</div>
+      ${CONFIG.demo ? '' : `<label class="toggle"><input type="checkbox" name="syncNew" ${trackerCloud.syncNewEnabled() ? 'checked' : ''}> Automatically sync new applications I create in this account workspace</label>`}
       <p class="note" style="margin-top:12px">${I.lock}<span>Documents stay on this device. Only application records and pipelines are merged.</span></p></div>
     <div class="m-foot" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="account">Back</button><button type="submit" class="btn btn-primary">${I.cloud}Merge selected</button></div></form>`);
 }

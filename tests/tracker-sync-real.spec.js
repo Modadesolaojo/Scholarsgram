@@ -17,7 +17,7 @@ test('real TEST Auth and RLS: two accounts, fresh browser round trip, tasks and 
   const page=await context.newPage();await page.goto(HOST);await page.locator('#splash').waitFor({state:'detached'});
   const valid=await page.evaluate(async({email,password})=>{try{const r=await AUTH_SERVICE.client.auth.signInWithPassword({email,password});if(r.error)return false;await authRefresh(r.data.session);return trackerCloud.allowed();}catch{return false;}},{email,password});
   expect(valid,'Use verified throwaway TEST credentials; credentials are never included in diagnostics.').toBe(true);
-  await expect.poll(()=>page.evaluate(()=>trackerCloud.summary()?.label!=='Not synced yet')).toBe(true);
+  await expect.poll(()=>page.evaluate(()=>trackerCloud.summary().clean)).toBe(true);
   return page;
  }
  try{

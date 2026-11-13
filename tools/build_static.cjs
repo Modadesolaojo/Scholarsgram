@@ -1,6 +1,7 @@
 // Copy the approved frontend unchanged into a deployment allowlist.
 const fs = require('node:fs');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 const out = path.join(root, 'dist', 'site');
 // No recursive delete: overwrite only known assets.
@@ -25,4 +26,14 @@ try {
       && publishableKey.startsWith('sb_publishable_')) config = { url: authUrl, publishableKey };
 } catch {}
 fs.writeFileSync(path.join(out, 'config.js'), 'window.SCHOLARSGRAM_CONFIG = ' + JSON.stringify(config).replace(/</g, '\\u003c') + ';\n');
+const html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+const assets = ['/index.html', '/brand/mascot/mascot.svg', '/brand/mascot/mascot.webp',
+  ...Array.from(html.matchAll(/(?:src|href)="((?:config\.js|(?:js|vendor|css)\/[^"]+))"/g), match => '/' + match[1])]
+  .filter(file => fs.existsSync(path.join(out, file.slice(1))));
+const worker = fs.readFileSync(path.join(root, 'tools', 'offline-worker.js'), 'utf8');
+const version = createHash('sha256').update(worker);
+for (const file of assets) version.update(file).update(fs.readFileSync(path.join(out, file.slice(1))));
+fs.writeFileSync(path.join(out, 'sw.js'),
+  'const SHELL_VERSION = ' + JSON.stringify(version.digest('hex')) + ';\n' +
+  'const SHELL_ASSETS = ' + JSON.stringify(assets) + ';\n' + worker);
 console.log('Static frontend copied to dist/site; archives, tests, docs and database drafts are excluded.');

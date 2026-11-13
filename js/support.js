@@ -8,7 +8,7 @@
 Object.assign(CONFIG, {
   support: {
     siteUrl: 'https://scholarsgram.vercel.app',
-    paystackUrl: '',                       // e.g. 'https://paystack.shop/pay/scholarsgram' — set when your Paystack page is live
+    paystackUrl: 'https://paystack.shop/pay/onl26qcc7y',
     amounts: [1000, 2500, 5000, 10000],    // NGN suggestions, shown on the button only (the Paystack page sets the real amount)
     shareText: 'I use ScholarsGram to track my scholarship, admission and job applications, with checklists that tell me what to do next. Free, no account needed:'
   }
@@ -49,8 +49,8 @@ function supportModal(tab) {
         </div></div>`).join('')}</div>
       <div class="sv-donate ${url ? '' : 'off'}">
         <div class="row" style="flex-wrap:nowrap;align-items:flex-start"><span class="sv-heart">${I.heart}</span><div class="grow"><b>Want to chip in?</b>
-          <div class="sub">${url ? 'Donations keep the servers running and the app free. Paid securely through Paystack.' : 'Donations will open soon through Paystack. For now, using and sharing the app means the most.'}</div></div></div>
-        ${url ? `<div class="sv-amts">${CONFIG.support.amounts.map(a => `<a class="sv-amt" href="${esc(url)}" target="_blank" rel="noopener noreferrer" data-action="sv-donate">${naira(a)}</a>`).join('')}<a class="sv-amt" href="${esc(url)}" target="_blank" rel="noopener noreferrer" data-action="sv-donate">Other</a></div>
+          <div class="sub">${url ? 'Donations help fund our mission.' : 'Donations will open soon through Paystack. For now, using and sharing the app means the most.'}</div></div></div>
+        ${url ? `<div class="sv-amts"><a class="sv-amt" href="${esc(url)}" target="_blank" rel="noopener noreferrer" data-action="sv-donate">Contribute securely on Paystack</a></div>
           <p class="note" style="margin-top:8px">${I.lock}<span>You'll pay on Paystack's secure page. ScholarsGram never sees your card details.</span></p>`
           : `<button type="button" class="btn btn-ghost btn-sm" disabled style="margin-top:10px">${I.heart}Donations opening soon</button>`}
       </div>

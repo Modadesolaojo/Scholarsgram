@@ -3,10 +3,12 @@
    ===================================================================== */
 
 function render() {
+  if (!CONFIG.demo) { cohortCloud.syncOwner(); hubCloud.syncOwner(); }
   const r = route();
   const authenticated = SESSION_ROUTING.isAuthenticated();
-  const publicEntry = isRootEntry() && !authenticated;
-  const needsConsent = !isRootEntry() && r.p === 'tracker' && !authenticated && !hasCurrentConsent();
+  const offlineTracker = trackerCloud.offlineWorkspace() && r.p === 'tracker';
+  const publicEntry = isRootEntry() && !authenticated && !offlineTracker;
+  const needsConsent = !isRootEntry() && r.p === 'tracker' && !authenticated && !offlineTracker && !hasCurrentConsent();
   renderShell(r, !publicEntry && !needsConsent);
   // Do not prepare or mutate a guest workspace while its public landing is shown.
   if (!publicEntry && !needsConsent) {
@@ -95,7 +97,19 @@ window.addEventListener('hashchange', () => {
   render();
   if (r.v !== 'messages') window.scrollTo({ top: 0 });
 });
-window.addEventListener('storage', e => { if (e.key === STORE) { loadState(); render(); } });   // multi-tab sync
+window.addEventListener('storage', e => {
+  if (e.key !== STORE) return;
+  if (CONFIG.demo) { loadState(); render(); return; }
+  cohortCloud.syncOwner();
+  hubCloud.syncOwner();
+  // A Tracker update in another tab must not discard this tab's verified server state.
+  const { me, opps, posts, journey, dm, hubItems, hubSubs } = S;
+  loadState();
+  Object.assign(S, { me, opps, posts, journey, hubItems });
+  S.dm = { ...S.dm, ...dm, shareReminder: S.dm.shareReminder };
+  S.hubSubs.push(...hubSubs.filter(sub => sub.cloud));
+  render();
+});
 
 /* Shared-service seams remain unavailable until real server calls replace them.
    Guard registries as well as views: hidden buttons and direct hashes are not gates. */
@@ -104,7 +118,7 @@ function guardUnavailableServices() {
   const unavailable = () => { toast(SHARED_UNAVAILABLE, 'lock'); return false; };
   const communityActions = new Set(["report","post","cohort","unblock","share-dm","share-pick","react","help-c","compose","profile","sort","disc-type","room-stage","csort","menu","save","hide","delete","share","quick-join","join","leave","stage","outcome","new-cohort","load-new","collapse","reply","cancel-reply","focus-comment","realias","dm","comment","nm-q","sh-q","adult-ok"]);
   const needsService = k => communityActions.has(k) || /^(auth-|acct-|c-|dm-|adm-|fb-|flag-|beta-|lib-|alias-|photo-)/.test(k)
-    || ['hub-submit', 'hub-withdraw', 'story-feature', 'sk-share', 'sl-share', 'sel-share', 'sv-feedback'].includes(k);
+    || ['hub-submit', 'hub-withdraw', 'story-feature', 'sv-feedback'].includes(k);
   for (const registry of [ACTIONS, FORMS, CHANGES, INPUTS]) {
     for (const k of Object.keys(registry)) {
       if (needsService(k) && !['acct-mode', 'acct-signout'].includes(k) && !(authAvailable() && AUTH_ACCOUNT_KEYS.has(k)) && !(HUB_LIVE_KEYS.has(k) && hubCloud.client()) && !(COHORT_LIVE_KEYS.has(k) && cohortCloud.live()) && !(ADM_LIVE_KEYS.has(k) && hubCloud.client())) registry[k] = unavailable;
@@ -119,7 +133,18 @@ function guardUnavailableServices() {
 }
 /* boot: resolve the SDK session before the first root routing decision. */
 loadState();
-authBoot().then(() => {
+if (!CONFIG.demo && navigator.onLine !== false && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => { /* local records remain available in this tab */ });
+}
+const trackerBoot = authBoot();
+setTimeout(() => {
+  if (!AUTH_SERVICE.ready && !isRootEntry() && route().p === 'tracker' && hasCurrentConsent()) {
+    guardUnavailableServices();
+    render();
+    finishSplash();
+  }
+}, 1200);
+trackerBoot.then(() => {
   guardUnavailableServices();
   render();
   if (!CONFIG.demo) { hubCloud.loadItems(true); cohortCloud.load(true); }

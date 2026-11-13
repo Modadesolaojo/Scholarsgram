@@ -50,7 +50,7 @@ test('log in, own profile projection, eligibility RPC and display-name save; no 
   await expect(page.locator('[data-form="acct-name"] input')).toHaveValue('Test Owner');
   await page.check('[data-change="acct-eligible"]');
   await expect.poll(()=>page.evaluate(()=>S.account?.eligible)).toBe(true);
-  const rpc=await page.evaluate(()=>window.__authCalls.find(x=>x.method==='rpc'));
+  const rpc=await page.evaluate(()=>window.__authCalls.find(x=>x.method==='rpc'&&x.args.name==='confirm_eligibility'));
   expect(rpc.args).toEqual({name:'confirm_eligibility',args:{p_adult:true,p_guidelines:true}});
   await page.fill('[data-form="acct-name"] input','Edited Owner');
   await page.locator('[data-form="acct-name"] button').click();
@@ -59,7 +59,10 @@ test('log in, own profile projection, eligibility RPC and display-name save; no 
   const columns=await page.evaluate(()=>window.__authCalls.filter(x=>x.method==='profile-select').map(x=>x.args));
   expect(columns.every(x=>!x.includes('user_id')&&!x.includes('email')&&!x.includes('*'))).toBe(true);
   expect(await page.evaluate(()=>window.__authCalls.filter(x=>x.method==='tracker-write'))).toEqual([]);
-  await expect(page.locator('[data-action="acct-merge"]')).toBeDisabled();
+  await expect(page.locator('[data-action="acct-merge"]')).toBeEnabled();
+  await page.locator('[data-action="acct-merge"]').click();
+  await expect(page.locator('[name="syncNew"]')).not.toBeChecked();
+  expect(await page.evaluate(()=>window.__authCalls.filter(x=>x.method==='tracker-write'))).toEqual([]);
   await page.evaluate(()=>{closeModal();ACTIONS['tr-name']();});
   await page.fill('[data-form="tr-name"] input[name="name"]','Tracker Owner');
   await page.locator('[data-form="tr-name"] button[type="submit"]').click();
@@ -151,3 +154,69 @@ test('profile read failure cannot crash Auth routing or fabricate a display prof
   await expect(page.locator('.lib-gate')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+
+for (const width of [1320, 390]) {
+  test(`live Cohorts and Messages handle storage, RPC failures and account changes at ${width}px`, async ({page}) => {
+    await page.setViewportSize({width,height:900});
+    await page.clock.install();
+    await login(page);
+    await page.evaluate(async () => {
+      const client = AUTH_SERVICE.client;
+      await client.rpc('confirm_eligibility', {p_adult:true,p_guidelines:true});
+      AUTH_SERVICE.profile = await authLoadProfile(AUTH_SERVICE.user);
+      authMirrorProfile();
+      const cohort = {id:'cohort-test',type:'scholarship',name:'Test scholarship',org:'Test University',cycle:'2027',deadline:Date.UTC(2027,0,1),dist:[0,0,0,0,0],small:[false,false,false,false,false],members:0};
+      const message = {id:'message-test',from:'QuietOwl14',body:'<img src=x onerror=alert(1)>',at:Date.now(),status:'sent',reactions:{}};
+      const conversation = {id:'conversation-test',peer:'QuietOwl14',pid:'peer-test',status:'active',context:null,muted:false,unread:0,messages:[message]};
+      const ok = data => ({data,error:null});
+      const fail = {data:null,error:{code:'P0001',message:'Test connection failure'}};
+      window.communityTest = {failList:true,failSend:true,joinCount:0,sent:[]};
+      client.rpc = async (name, args) => {
+        const state = window.communityTest;
+        const firstOwner = AUTH_SERVICE.user?.id === 'own-auth-user';
+        switch (name) {
+          case 'community_me': return ok({alias:firstOwner?'TestOwl10':'OtherOwl20',public_id:'test-id',dm_pref:'all'});
+          case 'cohorts_list': return ok([cohort]);
+          case 'cohort_join': state.joinCount++; return ok({...cohort,mine:{stage:0,since:Date.now()}});
+          case 'feed': case 'hub_list': case 'hub_my_submissions': case 'dm_blocked': return ok([]);
+          case 'dm_list': return state.failList ? fail : ok(firstOwner ? [conversation] : []);
+          case 'dm_messages': return ok({...conversation, messages:[message,...state.sent]});
+          case 'dm_send':
+            if (state.failSend) return fail;
+            const sent = {...message,id:'sent-test',from:'@me',body:args.p_body};
+            state.sent.push(sent);
+            return ok(sent);
+          default: throw new Error('Unexpected RPC in community fixture: ' + name);
+        }
+      };
+      nav('#/cohorts/discover');
+    });
+    await expect(page.locator('#main').getByText('Test scholarship', {exact:true}).first()).toBeVisible();
+    await page.locator('[data-action="quick-join"]').click();
+    await expect(page).toHaveURL(/#\/cohorts\/c\/cohort-test$/);
+    expect(await page.evaluate(() => window.communityTest.joinCount)).toBe(1);
+    await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage',{key:STORE})));
+    await expect(page.locator('#main').getByText('Test scholarship', {exact:true}).first()).toBeVisible();
+    await page.evaluate(() => nav('#/messages/conversation-test'));
+    await expect(page.getByText(/Messages could not load/)).toBeVisible();
+    await page.evaluate(() => { window.communityTest.failList = false; });
+    await page.clock.fastForward(21000);
+    await expect(page.locator('#dmMsgs')).toContainText('<img src=x onerror=alert(1)>');
+    await expect(page.locator('#dmMsgs img[src="x"]')).toHaveCount(0);
+    await expect(page.locator('.on-dot')).toHaveCount(0);
+    await page.locator('#dmBox').fill('Keep my draft');
+    await page.locator('#dmSend').click();
+    await expect(page.getByText('Test connection failure', {exact:true})).toBeVisible();
+    await expect(page.locator('#dmBox')).toHaveValue('Keep my draft');
+    await expect(page.locator('#dmMsgs')).not.toContainText('Keep my draft');
+    await page.evaluate(() => { window.communityTest.failSend = false; });
+    await page.locator('#dmSend').click();
+    await expect(page.locator('#dmMsgs')).toContainText('Keep my draft');
+    await expect(page.locator('#dmBox')).toHaveValue('');
+    await page.evaluate(() => window.__authSwitch('second-owner'));
+    await expect.poll(() => page.evaluate(() => AUTH_SERVICE.user?.id)).toBe('second-owner');
+    await expect(page.getByText('QuietOwl14', {exact:true})).toHaveCount(0);
+    expect(await page.evaluate(() => [S.dm.convs.length,Object.keys(UI.drafts).length])).toEqual([0,0]);
+  });
+}

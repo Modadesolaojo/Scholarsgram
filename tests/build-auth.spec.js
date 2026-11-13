@@ -8,8 +8,8 @@ test('build config is generated, public-only, injection-safe and absent from sou
   expect(fs.existsSync(path.resolve(__dirname,'../config.js'))).toBe(false);
   for(const env of [{},{SUPABASE_URL:'https://test.supabase.co'},{SUPABASE_PUBLISHABLE_KEY:'sb_publishable_test'},{SUPABASE_URL:'https://test.supabase.co',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_test</script>'}]){
     const writes = new Map();
-    const fakeFs = {mkdirSync(){},copyFileSync(){},readdirSync(){return [];},statSync(){return {isFile:()=>true};},writeFileSync(p,s){writes.set(p,s);}};
-    const sandbox = {require:n=>n==='node:fs'?fakeFs:path,__dirname:path.resolve(__dirname,'../tools'),process:{env},URL,console:{log(){}}};
+    const fakeFs = {mkdirSync(){},copyFileSync(){},readdirSync(){return [];},existsSync(){return true;},readFileSync(p){return writes.get(p) || (p.endsWith('offline-worker.js') ? '/* worker */' : '');},statSync(){return {isFile:()=>true};},writeFileSync(p,s){writes.set(p,s);}};
+    const sandbox = {require:n=>n==='node:fs'?fakeFs:n==='node:path'?path:require(n),__dirname:path.resolve(__dirname,'../tools'),process:{env},URL,console:{log(){}}};
     vm.runInNewContext(source,sandbox);
     const output=[...writes.values()][0];const result={window:{}};vm.runInNewContext(output,result);
     expect(Object.keys(result.window.SCHOLARSGRAM_CONFIG).sort()).toEqual(env.SUPABASE_URL&&env.SUPABASE_PUBLISHABLE_KEY?['publishableKey','url']:[]);
