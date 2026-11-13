@@ -700,7 +700,8 @@ const COHORT_LIVE_KEYS = new Set(['c-onboard', 'c-kind', 'c-track', 'c-sync', 'c
   'cancel-reply', 'focus-comment', 'adult-ok', 'alias-open', 'alias-roll', 'alias-in', 'alias-change', 'post', 'comment', 'cohort',
   'dm-new', 'dm-start', 'dm-open', 'dm-tab', 'dm-sel', 'dm-react', 'dm-reply', 'dm-copy', 'dm-edit', 'dm-unsend', 'dm-report-msg', 'dm-cancel-ctx', 'dm-menu',
   'dm-mute', 'dm-report', 'dm-block', 'dm-delete', 'dm-accept', 'dm-decline', 'dm-warn-send', 'dm-warn-edit', 'dm-pref', 'dm-share-remind', 'dm-receipts',
-  'unblock', 'share-dm', 'share-pick', 'profile', 'dm', 'dm-q', 'nm-q', 'sh-q']);
+  'unblock', 'share-dm', 'share-pick', 'profile', 'dm', 'dm-q', 'nm-q', 'sh-q',
+  'sk-share', 'sl-share', 'sel-share']);   // sharing a Progress chart or a List from the tracker
 const baseProfile = api.getPublicProfile;   // local guess from loaded posts; the server's public_profile is layered on top
 const cohortCloud = {
   st: { at: 0, busy: false, loaded: false, failed: false, sig: '' }, owner: null, seen: {}, missing: {},
@@ -726,6 +727,7 @@ const cohortCloud = {
     Object.assign(UI, { obShown: false, drafts: {}, dmTyping: {}, dmEdit: null, dmReply: null, dmSel: null, dmMenu: false, dmWarnOk: false, replyTo: null });
     dmCloud.unsubscribe();
     Object.assign(dmCloud, { th: {}, prof: {}, sig: '', loaded: false, failed: false });
+    admCloud.reset();
   },
   meFrom(m) { return m && m.alias ? { alias: m.alias, joined: m.joined, dmPref: m.dm_pref, readReceipts: m.read_receipts !== false, publicId: m.public_id, aliasChangedAt: m.alias_changed_at, aliasSince: m.alias_changed_at || m.joined, history: S.me?.history || [] } : null; },
   oppFrom(c) { return { id: c.id, type: c.type, name: c.name, org: c.org, cycle: c.cycle, deadline: c.deadline || 8e15, open: !c.deadline, general: !!c.general, dist: c.dist, small: c.small,
@@ -894,6 +896,21 @@ const cohortCloud = {
       return cohortCloud.rpc('post_create', { p_cohort: $('#pCohort').value, p_kind: $('#pKind').value, p_title: title, p_body: $('#pBody').value.trim(), p_anon: $('#pAnon').checked }).then(p => {
         cohortCloud.mergePosts([p]); closeModal(); toast('Posted to ' + opp(p.cohort).name, 'check'); nav('#/cohorts/post/' + p.id); window.scrollTo({ top: 0 });
       }, err => { btn.disabled = false; toast(hubMsg(err), 'alert'); }); },
+    'sl-share': f => {
+      const title = f.title.value.trim(); if (title.length < 3) { f.title.classList.add('bad'); f.title.focus(); return; }
+      if (!UI.slCols.length) { toast('Choose at least one column', 'alert'); return; }
+      const L = filteredApps().filter(a => UI.sel?.has(a.id)).slice(0, 50), btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+      return cohortCloud.rpc('post_create', { p_cohort: f.cohort.value, p_kind: 'List', p_title: title, p_body: f.body.value.trim(), p_anon: f.anon.checked,
+        p_list: { cols: [...UI.slCols], rows: L.map(a => UI.slCols.map(k => String(slCell(a, k) ?? '').slice(0, 200))) } }).then(p => {
+        cohortCloud.mergePosts([p]); UI.sel = null; closeModal(); toast('Shared to ' + opp(p.cohort).name, 'check'); nav('#/cohorts/post/' + p.id);
+      }, err => { btn.disabled = false; toast(hubMsg(err), 'alert'); }); },
+    'sk-share': f => {
+      const title = f.title.value.trim(); if (title.length < 3) { f.title.classList.add('bad'); f.title.focus(); return; }
+      const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+      return cohortCloud.rpc('post_create', { p_cohort: f.cohort.value, p_kind: 'Progress', p_title: title, p_body: f.body.value.trim(), p_anon: f.anon.checked,
+        p_chart: JSON.parse(JSON.stringify(UI.skShareData)) }).then(p => {
+        cohortCloud.mergePosts([p]); closeModal(); toast('Shared to ' + opp(p.cohort).name, 'check'); nav('#/cohorts/post/' + p.id);
+      }, err => { btn.disabled = false; toast(hubMsg(err), 'alert'); }); },
     cohort: () => {
       const name = $('#nName').value.trim(), org = $('#nOrg').value.trim(), dl = fromDateInput($('#nDate').value);
       if (name.length < 3) return void ($('#nErr').textContent = 'Add the opportunity name (at least 3 characters).');
@@ -929,7 +946,7 @@ const cohortCloud = {
   /* Called from guardUnavailableServices(): swap the data-changing handlers for the server-backed ones. */
   install() { Object.assign(api, cohortCloud.api, dmCloud.api); Object.assign(dm, dmCloud.methods); Object.assign(ACTIONS, cohortCloud.actions, dmCloud.actions); Object.assign(CHANGES, cohortCloud.changes);
     if (!dmCloud.timer) dmCloud.timer = setInterval(() => { if (document.visibilityState === 'visible') dmCloud.refresh(); }, 20000);   // safety net if Realtime is unavailable
-    FORMS.post = cohortCloud.forms.post; FORMS.cohort = cohortCloud.forms.cohort; FORMS.comment = FORMS.reply = cohortCloud.forms.comment; FORMS.report = cohortCloud.forms.report; FORMS['alias-change'] = cohortCloud.forms['alias-change']; }
+    FORMS.post = cohortCloud.forms.post; FORMS['sl-share'] = cohortCloud.forms['sl-share']; FORMS['sk-share'] = cohortCloud.forms['sk-share']; FORMS.cohort = cohortCloud.forms.cohort; FORMS.comment = FORMS.reply = cohortCloud.forms.comment; FORMS.report = cohortCloud.forms.report; FORMS['alias-change'] = cohortCloud.forms['alias-change']; }
 };
 
 /* Live message writes update the screen after server acknowledgement.

@@ -121,7 +121,7 @@ function guardUnavailableServices() {
     || ['hub-submit', 'hub-withdraw', 'story-feature', 'sv-feedback'].includes(k);
   for (const registry of [ACTIONS, FORMS, CHANGES, INPUTS]) {
     for (const k of Object.keys(registry)) {
-      if (needsService(k) && !['acct-mode', 'acct-signout'].includes(k) && !(authAvailable() && AUTH_ACCOUNT_KEYS.has(k)) && !(HUB_LIVE_KEYS.has(k) && hubCloud.client()) && !(COHORT_LIVE_KEYS.has(k) && cohortCloud.live())) registry[k] = unavailable;
+      if (needsService(k) && !['acct-mode', 'acct-signout'].includes(k) && !(authAvailable() && AUTH_ACCOUNT_KEYS.has(k)) && !(HUB_LIVE_KEYS.has(k) && hubCloud.client()) && !(COHORT_LIVE_KEYS.has(k) && cohortCloud.live()) && !(ADM_LIVE_KEYS.has(k) && hubCloud.client())) registry[k] = unavailable;
     }
   }
   // Direct data-layer invocation cannot produce a fake acknowledgement either.

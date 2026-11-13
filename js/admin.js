@@ -18,7 +18,7 @@ function seedReports() {
 /* deterministic synthetic aggregates (demo). Production: server-side views. */
 const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 function adminData() {
-  if (!CONFIG.demo) return null;
+  if (!CONFIG.demo) return admCloud.d;
   const r = rng(42 + (UI.admSeed || 0)), days = 30;
   const signups = Array.from({ length: days }, (_, i) => Math.round(28 + i * 1.1 + r() * 22 + (i % 7 === 5 ? 14 : 0)));
   const created = signups.map(v => Math.round(v * (2.2 + r())));
@@ -42,7 +42,7 @@ function barsSVG(series, colors, labels) {
    then normalised title; returns counts per status and per week only, never per-user rows. */
 const normTitle = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\b(the|of|and|for|20\d\d|programme|program)\b/g, ' ').replace(/\s+/g, ' ').trim();
 function trackingData() {
-  if (!CONFIG.demo) return [];
+  if (!CONFIG.demo) return (admCloud.tracking || []).map(e => ({ ...e, st: { ...Object.fromEntries(STATUSES.map(([k]) => [k, 0])), ...e.st } }));
   const r = rng(7 + (UI.admSeed || 0));
   const map = new Map();
   const add = (key, name, org, category, linked) => { if (!map.has(key)) map.set(key, { key, name, org, category, linked, n: 0, st: Object.fromEntries(STATUSES.map(([k]) => [k, 0])), new7: 0, prev7: 0 }); return map.get(key); };
@@ -90,6 +90,37 @@ function trackingSection(limit) {
     ${small ? `<label class="toggle" style="margin-top:10px"><input type="checkbox" data-change="adm-tsmall" ${UI.admTsmall ? 'checked' : ''}> Show ${small} opportunit${small === 1 ? 'y' : 'ies'} with fewer than 5 trackers (details hidden)</label>` : ''}</section>
     <div class="legend" style="margin:-4px 4px 16px">${STATUSES.map(([, l, c]) => `<span class="${c}"><i></i>${l}</span>`).join('')}</div>`;
 }
+/* ---------- production: every number comes from an admin_* function that checks is_admin() on the server ---------- */
+const ADM_LIVE_KEYS = new Set(['adm-refresh', 'adm-win', 'adm-modtab', 'adm-rep', 'adm-tcat', 'adm-tsort', 'adm-tsmall', 'adm-tq', 'adm-tcsv', 'adm-tohub', 'adm-cohort-delete', 'adm-cohort-del',
+  'fb-f', 'fb-status', 'fb-csv', 'fb-q', 'sv-feedback']);   // feedback: the Support form and the admin Feedback tab
+const admCloud = {
+  d: null, tracking: null, cohorts: null, loaded: {}, at: {}, busy: {}, failed: {}, err: '',
+  needs: { overview: ['overview', 'feedback'], tracker: ['overview'], users: ['overview'], tracking: ['tracking'], cohorts: ['overview', 'cohorts'], moderation: ['reports', 'audit', 'cohorts'], feedback: ['feedback'] },
+  ready: tab => (admCloud.needs[tab] || []).every(k => admCloud.loaded[k]),
+  reset() { Object.assign(admCloud, { d: null, tracking: null, cohorts: null, loaded: {}, at: {}, busy: {}, failed: {}, err: '' }); },
+  async fetch(k) {
+    const rpc = (n, a) => hubCloud.rpc(n, a);
+    if (k === 'overview') { const d = await rpc('admin_overview'); d.byCat = Object.fromEntries(Object.keys(CATS).map(c => [c, d.byCat[c] || 0])); d.byStatus = Object.fromEntries(STATUSES.map(([x]) => [x, d.byStatus[x] || 0])); admCloud.d = d; }
+    else if (k === 'tracking') admCloud.tracking = await rpc('admin_tracking');
+    else if (k === 'cohorts') admCloud.cohorts = (await rpc('admin_cohorts')).map(c => ({ ...cohortCloud.oppFrom(c), posts: c.posts, fromHub: c.fromHub, members: c.members }));
+    else if (k === 'reports') { const [o, c] = await Promise.all([rpc('admin_reports', { p_open: true }), rpc('admin_reports', { p_open: false })]); S.reports = [...o, ...c]; }
+    else if (k === 'feedback') S.feedback = await rpc('feedback_list', { p_limit: 1000 });
+    else if (k === 'audit') S.audit = await rpc('admin_audit_list', { p_limit: 100 });
+  },
+  async load(tab, force) {
+    let changed = false;
+    for (const k of admCloud.needs[tab] || []) {
+      if (admCloud.busy[k] || (!force && Date.now() - (admCloud.failed[k] || 0) < 15000) || (!force && admCloud.loaded[k] && Date.now() - admCloud.at[k] < 30000)) continue;
+      admCloud.busy[k] = true; const rev = AUTH_SERVICE.revision;
+      try { await admCloud.fetch(k); if (rev !== AUTH_SERVICE.revision) return; admCloud.loaded[k] = true; admCloud.at[k] = Date.now(); admCloud.err = ''; delete admCloud.failed[k]; }
+      catch (e) { admCloud.err = hubMsg(e); admCloud.failed[k] = Date.now(); }
+      admCloud.busy[k] = false; changed = true;
+    }
+    if (changed && route().p === 'admin') render();
+  },
+  async act(fn, tabs) { try { await fn(); await Promise.all(tabs.map(t => admCloud.load(t, true))); } catch (e) { toast(hubMsg(e), 'alert'); } }
+};
+const admCohortName = id => CONFIG.demo ? opp(id)?.name : (admCloud.cohorts || []).find(c => c.id === id)?.name;
 const host = u => { try { return new URL(u).hostname; } catch { return u; } };
 const dayLabels = n => Array.from({ length: n }, (_, i) => new Date(now() - (n - 1 - i) * D).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }));
 const ADMIN_TABS = [['overview', 'Overview', 'chart'], ['tracking', 'What people track', 'target'], ['tracker', 'ApplyTracker', 'tracker'], ['hub', 'Hub review', 'hub'], ['cohorts', 'Cohorts', 'cohorts'], ['users', 'Users', 'users'], ['moderation', 'Moderation', 'shield'], ['feedback', 'Feedback', 'msg'], ['beta', 'Beta & Library', 'sparkle']];
@@ -109,15 +140,20 @@ function renderAdmin(r) {
   const m = $('#main');
   if (!signedIn()) { m.innerHTML = `<div class="card restricted"><div class="empty" style="padding:0"><div class="e">${I.lock}</div></div><h2 style="font-size:20px">Restricted</h2><p class="sub" style="font-size:14px">Sign in with an administrator account.</p><button type="button" class="btn btn-primary" data-action="account">Sign in</button></div>`; return; }
   if (!isAdmin()) { m.innerHTML = `<div class="card restricted"><div class="empty" style="padding:0"><div class="e">${I.shield}</div></div><h2 style="font-size:20px">You don't have access</h2><p class="sub" style="font-size:14px">This area is for ScholarsGram administrators. Knowing the address doesn't grant access.</p><a class="btn btn-ghost" href="#/tracker">Back to the app</a></div>`; return; }
-  const d = adminData(), tab = ADMIN_TABS.find(t => t[0] === r.v) ? r.v : (CONFIG.demo ? 'overview' : 'hub');
+  const d = adminData(), tab = ADMIN_TABS.find(t => t[0] === r.v) ? r.v : 'overview';
   const mt = `<div class="mtabs">${ADMIN_TABS.map(([k, l]) => mtab('#/admin/' + k, l, tab === k)).join('')}</div>`;
   const head = (t, s, extra = '') => `<div class="page-head"><div class="ptile">${I[ADMIN_TABS.find(x => x[0] === tab)[2]]}</div><div class="grow"><h1 class="page-title">${t}</h1><p class="page-sub">${s}</p></div>${extra}</div>`;
   const banner = `<div class="adm-banner">${I.lock}Aggregated, anonymised figures${CONFIG.demo ? ' · demo data' : ''}. No individual application contents are shown.</div>`;
   const win = UI.admWin || 7;
   let html = '';
   if (!CONFIG.demo) {
-    if (tab !== 'hub') { m.innerHTML = mt + head(ADMIN_TABS.find(t => t[0] === tab)[1], 'Not connected yet.') + `<section class="card"><p class="sub" style="margin:0">This section is not connected yet. Hub review is the first admin area that is live.</p></section>`; return; }
+    if (['beta'].includes(tab)) { m.innerHTML = mt + head(ADMIN_TABS.find(t => t[0] === tab)[1], 'Not connected yet.') + `<section class="card"><p class="sub" style="margin:0">This section is not connected yet.</p></section>`; return; }
     hubCloud.loadQueue();
+    if (tab !== 'hub') {
+      admCloud.load(tab);
+      if (!admCloud.ready(tab)) { m.innerHTML = mt + head(ADMIN_TABS.find(t => t[0] === tab)[1], admCloud.err ? 'Could not load.' : 'Loading…') +
+        `<section class="card"><p class="sub" style="margin:0">${admCloud.err ? esc(admCloud.err) + ' <button type="button" class="btn btn-ghost btn-sm" data-action="adm-refresh">Try again</button>' : 'Fetching the latest figures…'}</p></section>`; return; }
+    }
   }
   if (tab === 'overview') {
     const w = d.signups.slice(-win), labels = dayLabels(30).slice(-win);
@@ -125,7 +161,7 @@ function renderAdmin(r) {
     html = head('Platform overview', 'How ScholarsGram is doing right now.', `<button type="button" class="btn btn-ghost" data-action="adm-refresh">${I.refresh}Refresh</button>`) + banner +
       `<div class="kpis">${kpi('c-brand', 'users', 'Registered users', kfmt(d.users), `${pct(d.verified, d.users)}% verified`)}${kpi('c-mint', 'sparkle', `New in ${win} days`, w.reduce((a, b) => a + b, 0), `${Math.round(w.reduce((a, b) => a + b, 0) / win)} a day`)}
         ${kpi('c-violet', 'tracker', 'Applications tracked', kfmt(d.apps), 'cloud copies only')}${kpi('c-sun', 'hub', 'Hub pending review', pend, pend ? 'needs a reviewer' : 'queue clear')}
-        ${kpi('c-rose', 'flag', 'Open reports', open, open ? 'needs moderation' : 'all handled')}${kpi('c-sky', 'cohorts', 'Cohort pseudonyms', kfmt(d.pseudonyms), `${S.opps.length} active cohorts`)}</div>
+        ${kpi('c-rose', 'flag', 'Open reports', open, open ? 'needs moderation' : 'all handled')}${kpi('c-sky', 'cohorts', 'Cohort pseudonyms', kfmt(d.pseudonyms), `${CONFIG.demo ? S.opps.length : d.cohorts} active cohorts`)}</div>
       <section class="card chart-card"><div class="row"><div class="grow" style="flex:1"><h3>Daily sign-ups</h3><p class="sub">New registered accounts per day.</p></div>
         <div class="seg">${[7, 30].map(n => `<button type="button" class="${win === n ? 'on' : ''}" data-action="adm-win" data-n="${n}">${n} days</button>`).join('')}</div></div>${barsSVG([w], ['c-brand'], labels)}</section>
       <div class="two-col"><section class="card chart-card"><h3>Needs attention</h3>
@@ -169,25 +205,25 @@ function renderAdmin(r) {
   } else if (tab === 'beta') {
     html = head('Beta & Library', 'Switch beta features on or off for everyone, review Library documents, export the consented training set.') + betaAdmin();
   } else if (tab === 'cohorts') {
-    const members = S.opps.reduce((n, o) => n + total(o), 0);
+    const OP = CONFIG.demo ? S.opps : admCloud.cohorts, members = CONFIG.demo ? OP.reduce((n, o) => n + total(o), 0) : d.memberships;
     html = head('Cohorts', 'Community health, aggregated. Pseudonymous only, no message content.') + banner +
-      `<div class="kpis">${kpi('c-violet', 'cohorts', 'Active cohorts', S.opps.length, 'one per opportunity and cycle')}${kpi('c-brand', 'users', 'Cohort memberships', kfmt(members), 'counted per cohort')}
-        ${kpi('c-mint', 'cmt', 'Posts in 7 days', d.posts7, `${S.posts.length} in this demo`)}${kpi('c-sky', 'msg', 'DM conversations', kfmt(d.dmConvs), 'count only')}
-        ${kpi('c-rose', 'flag', 'Open reports', S.reports.filter(x => x.status === 'open').length, 'posts and messages')}${kpi('c-gold', 'block', 'Suspended pseudonyms', S.suspended.length, 'currently')}</div>
-      <section class="card chart-card"><h3>Cohorts</h3><p class="sub">Stage counts under 5 show as "<5" to protect small groups.</p><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Cohort</th><th>Type</th><th class="n">Members</th><th class="n">Posts</th><th>Stages</th><th>Deadline</th></tr></thead><tbody>
-        ${S.opps.map(o => `<tr><td><b>${esc(o.name)}</b></td><td>${TYPES[o.type].label}</td><td class="n">${cnt(total(o))}</td><td class="n">${S.posts.filter(p => p.cohort === o.id).length}</td><td style="min-width:140px">${distBar(o, true)}</td><td>${countdown(o)}</td></tr>`).join('')}</tbody></table></div></section>`;
+      `<div class="kpis">${kpi('c-violet', 'cohorts', 'Active cohorts', OP.length, 'one per opportunity and cycle')}${kpi('c-brand', 'users', 'Cohort memberships', kfmt(members), 'counted per cohort')}
+        ${kpi('c-mint', 'cmt', 'Posts in 7 days', d.posts7, CONFIG.demo ? `${S.posts.length} in this demo` : `${kfmt(d.posts)} in total`)}${kpi('c-sky', 'msg', 'DM conversations', kfmt(d.dmConvs), 'count only')}
+        ${kpi('c-rose', 'flag', 'Open reports', CONFIG.demo ? S.reports.filter(x => x.status === 'open').length : d.openReports, 'posts and messages')}${kpi('c-gold', 'block', 'Suspended pseudonyms', CONFIG.demo ? S.suspended.length : d.suspended, 'currently')}</div>
+      <section class="card chart-card"><h3>Cohorts</h3><p class="sub">Stage counts under 5 show as "<5" to protect small groups.</p><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Cohort</th><th>Type</th><th class="n">Members</th><th class="n">Posts</th><th>Stages</th><th>Deadline</th>${CONFIG.demo ? '' : '<th></th>'}</tr></thead><tbody>
+        ${OP.map(o => `<tr><td><b>${esc(o.name)}</b></td><td>${TYPES[o.type].label}</td><td class="n">${cnt(total(o))}</td><td class="n">${CONFIG.demo ? S.posts.filter(p => p.cohort === o.id).length : o.posts}</td><td style="min-width:140px">${distBar(o, true)}</td><td>${countdown(o)}</td>${CONFIG.demo ? '' : `<td>${o.general ? '<span class="tag c-slate">General room</span>' : `<button type="button" class="btn btn-danger btn-sm" data-action="adm-cohort-delete" data-id="${o.id}">${I.trash}Delete</button>`}</td>`}</tr>`).join('')}</tbody></table></div></section>`;
   } else if (tab === 'users') {
     const rows = [['Registered', d.users, 'c-brand'], ['Verified email', d.verified, 'c-sky'], ['Confirmed eligibility', d.eligible, 'c-violet'], ['Created a pseudonym', d.pseudonyms, 'c-mint']];
     html = head('Users', 'Registration and activation. Individual accounts are managed in Supabase, not here.') + banner +
       `<section class="card chart-card"><h3>Activation funnel</h3><p class="sub">Each step as a share of registered users.</p><div class="funnel">${rows.map(([l, v, c]) => `<div class="f-row"><span>${l}</span><div class="bar ${c}"><i style="width:${pct(v, d.users)}%;background:var(--c)"></i></div><b>${kfmt(v)}</b></div>`).join('')}</div></section>
       <section class="card chart-card"><h3>Last 7 days</h3><table class="tbl"><thead><tr><th>Day</th><th class="n">Sign-ups</th><th class="n">Verified</th></tr></thead><tbody>
-        ${dayLabels(7).map((l, i) => { const v = d.signups[23 + i]; return `<tr><td>${l}</td><td class="n">${v}</td><td class="n">${Math.round(v * .8)}</td></tr>`; }).reverse().join('')}</tbody></table></section>`;
+        ${dayLabels(7).map((l, i) => { const v = d.signups[23 + i]; return `<tr><td>${l}</td><td class="n">${v}</td><td class="n">${CONFIG.demo ? Math.round(v * .8) : d.verifiedDaily[23 + i]}</td></tr>`; }).reverse().join('')}</tbody></table></section>`;
   } else {
     const open = S.reports.filter(x => x.status === 'open'), done = S.reports.filter(x => x.status !== 'open');
         const rep = x => `<div class="q-item"><div class="row">${S.photos[x.alias] ? `<span class="av sm ph"><img src="${esc(S.photos[x.alias])}" alt="Profile photo of ${esc(x.alias)}"></span>` : ''}<span class="tag ${x.kind === 'post' ? 'c-violet' : x.kind === 'library' ? 'c-gold' : 'c-sky'}">${x.kind === 'post' ? I.cmt + 'Post' : x.kind === 'library' ? I.file + 'Library' : I.msg + 'Message'}</span><span class="tag c-rose">${esc(x.reason)}</span><span class="spacer"></span><span class="who">${ago(x.at)}</span></div>
-      <div class="t" style="margin-top:8px">Reported pseudonym: ${esc(x.alias)}${x.cohort && opp(x.cohort) ? ` <span class="sub">in ${esc(opp(x.cohort).name)}</span>` : ''}</div>
+      <div class="t" style="margin-top:8px">Reported pseudonym: ${esc(x.alias)}${x.cohort && admCohortName(x.cohort) ? ` <span class="sub">in ${esc(admCohortName(x.cohort))}</span>` : ''}</div>
             <div class="q-body">${!x.snapshot.messages ? `<b>${esc(x.snapshot.title)}</b><div class="d">${esc(x.snapshot.body)}</div>` : x.snapshot.messages.map(mm => `<div class="d" style="margin:0 0 6px">"${esc(mm.body)}"</div>`).join('') + '<div class="faint" style="font-size:12px">Only the reported messages are visible to moderators.</div>'}</div>
-      ${x.status === 'open' ? `<div class="q-acts"><button type="button" class="btn btn-ghost btn-sm" data-action="adm-rep" data-id="${x.id}" data-do="dismiss">Dismiss</button><button type="button" class="btn btn-ghost btn-sm" data-action="adm-rep" data-id="${x.id}" data-do="remove">${I.trash}Remove content</button>${S.photos[x.alias] ? `<button type="button" class="btn btn-ghost btn-sm" data-action="adm-rep" data-id="${x.id}" data-do="photo">${I.user}Remove photo</button>` : ''}<button type="button" class="btn btn-danger btn-sm" data-action="adm-rep" data-id="${x.id}" data-do="suspend">${I.block}Suspend ${esc(x.alias)}</button></div>`
+      ${x.status === 'open' ? `<div class="q-acts"><button type="button" class="btn btn-ghost btn-sm" data-action="adm-rep" data-id="${x.id}" data-do="dismiss">Dismiss</button><button type="button" class="btn btn-ghost btn-sm" data-action="adm-rep" data-id="${x.id}" data-do="remove">${I.trash}Remove content</button>${CONFIG.demo && S.photos[x.alias] ? `<button type="button" class="btn btn-ghost btn-sm" data-action="adm-rep" data-id="${x.id}" data-do="photo">${I.user}Remove photo</button>` : ''}${x.alias === 'Unknown' ? '' : `<button type="button" class="btn btn-danger btn-sm" data-action="adm-rep" data-id="${x.id}" data-do="suspend">${I.block}Suspend ${esc(x.alias)}</button>`}</div>`
         : `<div class="q-acts">${subBadge(x.status === 'dismissed' ? 'archived' : 'published').replace(/Archived|Published/, x.status === 'dismissed' ? 'Dismissed' : 'Actioned')}<span class="sub">${esc(x.outcome || '')}</span></div>`}</div>`;
     html = head('Moderation', 'Reported posts and messages. Only pseudonyms are shown; every action is written to the audit log.') +
       `<div class="toolbar">${[['open', `Open ${open.length}`], ['done', `Resolved ${done.length}`], ['audit', 'Audit log']].map(([k, l]) => `<button type="button" class="chip ${(UI.admMod || 'open') === k ? 'on' : ''}" data-action="adm-modtab" data-t="${k}">${l}</button>`).join('')}</div>` +
@@ -197,7 +233,7 @@ function renderAdmin(r) {
   m.innerHTML = mt + html;
 }
 Object.assign(ACTIONS, {
-  'adm-refresh': () => { UI.admSeed = (UI.admSeed || 0) + 1; toast('Refreshed', 'refresh'); render(); },
+  'adm-refresh': () => { if (!CONFIG.demo) { admCloud.err = ''; admCloud.failed = {}; const t = route().v; if (t === 'hub') hubCloud.loadQueue(true); else admCloud.load(t, true); toast('Refreshing', 'refresh'); return; } UI.admSeed = (UI.admSeed || 0) + 1; toast('Refreshed', 'refresh'); render(); },
   'adm-win': a => { UI.admWin = +a.dataset.n; render(); },
   'adm-hubtab': a => { UI.admHub = a.dataset.t; render(); },
   'adm-modtab': a => { UI.admMod = a.dataset.t; render(); },
@@ -226,6 +262,7 @@ Object.assign(ACTIONS, {
   },
   'adm-rep': a => {
     if (!isAdmin()) return;
+    if (!CONFIG.demo) { const act = a.dataset.do; return admCloud.act(async () => { await hubCloud.rpc('admin_report_decide', { p_id: a.dataset.id, p_do: act }); toast({ dismiss: 'Report dismissed', remove: 'Content removed', suspend: 'Pseudonym suspended for 7 days' }[act], 'shield'); }, ['moderation', 'overview']); }
     const x = S.reports.find(r => r.id === a.dataset.id), act = a.dataset.do;
     if (act === 'dismiss') { x.status = 'dismissed'; x.outcome = 'No action needed'; audit('Dismissed report', `${x.kind} by ${x.alias}`, x.reason); }
         if (act === 'remove') { x.status = 'actioned'; x.outcome = 'Content removed'; const p = x.targetId && post(x.targetId); if (p) p.removed = true; const lib = x.kind === 'library' && S.library.find(d => d.id === x.targetId); if (lib) lib.status = 'removed'; audit('Removed content', `${x.kind} by ${x.alias}`, x.reason); }
@@ -234,6 +271,21 @@ Object.assign(ACTIONS, {
     persist(); toast(x.outcome, 'shield'); render();
   }
 });
+
+Object.assign(ACTIONS, {
+  'adm-cohort-delete': a => { if (!isAdmin()) return; const c = (admCloud.cohorts || []).find(x => x.id === a.dataset.id); if (!c) return;
+    modal(`<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="cdT"><form data-form="adm-cohort-del" data-id="${c.id}">
+      <div class="m-body" style="padding:24px 20px 8px"><h3 id="cdT" style="margin:0 0 6px;font-size:17px">Delete "${esc(c.name)}"?</h3>
+        <p class="sub" style="margin:0 0 10px;font-size:14px">This removes the cohort, its ${c.members === null ? 'few' : cnt(c.members)} member${c.members === 1 ? '' : 's'}, ${cnt(c.posts)} post${c.posts === 1 ? '' : 's'} and every reply and reaction in it. It cannot be undone.${c.fromHub ? ' It was created from a Hub opportunity; the Hub entry stays and no new cohort will be made for it.' : ''} Direct messages are not touched.</p>
+        <label class="lb" for="cdWhy" style="font-size:13px">Reason (kept in the audit log)</label><textarea class="field" id="cdWhy" rows="2" maxlength="300" placeholder="e.g. Duplicate of another cohort"></textarea></div>
+      <div class="m-foot" style="border:0;justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close">Cancel</button><button type="submit" class="btn btn-danger">${I.trash}Delete cohort</button></div></form></div>`);
+    $('#cdWhy')?.focus(); }
+});
+FORMS['adm-cohort-del'] = f => { const why = ($('#cdWhy')?.value || '').trim(), id = f.dataset.id;
+  if (why.length < 5) { toast('Add a short reason for the audit log', 'alert'); $('#cdWhy')?.focus(); return; }
+  admCloud.act(async () => { const r = await hubCloud.rpc('admin_cohort_delete', { p_id: id, p_reason: why }); closeModal();
+    S.opps = S.opps.filter(o => o.id !== id); delete S.journey[id]; S.posts = S.posts.filter(p => p.cohort !== id);
+    toast(`Cohort deleted (${r.members} member${r.members === 1 ? '' : 's'}, ${r.posts} post${r.posts === 1 ? '' : 's'})`, 'check'); cohortCloud.load(true); }, ['cohorts', 'overview', 'audit']); };
 
 Object.assign(CHANGES, {
   'adm-tcat': el => { UI.admTcat = el.value; render(); }, 'adm-tsort': el => { UI.admTsort = el.value; render(); }, 'adm-tsmall': el => { UI.admTsmall = el.checked; render(); }
@@ -269,7 +321,10 @@ function feedbackAdmin() {
 }
 Object.assign(CHANGES, {
   'fb-f': el => { UI.fbF[el.dataset.k] = el.value; render(); },
-  'fb-status': el => { const x = S.feedback.find(f => f.id === el.dataset.id); x.status = el.value; x.updatedAt = now(); persist(); toast('Status: ' + FB_STATUS.find(s => s[0] === el.value)[1], 'check'); render(); }
+  'fb-status': el => { const x = S.feedback.find(f => f.id === el.dataset.id); if (!x) return;
+    if (!CONFIG.demo) { const was = x.status; x.status = el.value; toast('Status: ' + FB_STATUS.find(s => s[0] === el.value)[1], 'check'); render();
+      hubCloud.rpc('feedback_set_status', { p_id: x.id, p_status: el.value }).catch(e => { x.status = was; toast(hubMsg(e), 'alert'); render(); }); return; }
+    x.status = el.value; x.updatedAt = now(); persist(); toast('Status: ' + FB_STATUS.find(s => s[0] === el.value)[1], 'check'); render(); }
 });
 let fbQT; INPUTS['fb-q'] = el => { clearTimeout(fbQT); fbQT = setTimeout(() => { UI.fbF.q = el.value; const p = el.selectionStart; render(); const n = $('[data-input="fb-q"]'); if (n) { n.focus(); n.setSelectionRange(p, p); } }, 180); };
 ACTIONS['fb-csv'] = () => { const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
