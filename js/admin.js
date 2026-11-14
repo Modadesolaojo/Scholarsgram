@@ -410,7 +410,7 @@ FORMS['adm-alpha-invite'] = async f => {
   const first = (f.elements.namedItem('first_name')?.value || '').trim();
   const email = (f.elements.namedItem('email')?.value || '').trim().toLowerCase();
   const status = $('#alphaInviteResult'), button = $('#alphaInviteSubmit');
-  if (!/^[\\p{L}][\\p{L} .'-]{0,59}$/u.test(first) || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+  if (!/^[\p{L}][\p{L} .'-]{0,59}$/u.test(first) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     if (status) status.textContent = 'Enter a valid first name and email address.'; return;
   }
   if (button?.disabled) return;
