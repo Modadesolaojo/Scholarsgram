@@ -88,12 +88,50 @@ Object.defineProperty(CONFIG, 'demo', { value: DEMO_ENABLED, writable: false, co
 /* ---------- pseudonyms + avatars ---------- */
 const ADJ = ['Quiet', 'Bold', 'Curious', 'Midnight', 'Steady', 'Golden', 'Lucid', 'Brave', 'Gentle', 'Swift', 'Patient', 'Clever', 'Restless', 'Bright', 'Calm', 'Hidden', 'Wandering', 'Nimble', 'Stellar', 'Humble'];
 const NOUN = ['Baobab', 'Harmattan', 'Kestrel', 'Ibis', 'Savanna', 'Comet', 'Owl', 'Lantern', 'Cedar', 'Atlas', 'Nebula', 'Falcon', 'Delta', 'Pangolin', 'Quill', 'Sparrow', 'Meridian', 'Kola', 'Acacia', 'Heron'];
-// Curated, location-neutral aliases: no gender or location is inferred from the visitor.
-// StarGirl and StarBoy have extra tickets for the initial alpha. Keep the
-// original combinatorial fallback so the pool remains useful as names are taken.
-const CURATED_ALIASES = ["StarGirl","StarBoy","OgaKPI","NoMoreUrgent2k","WeGoMakeAm","MushinUltra","CVMinister","JapaLoading","SoftLifePending","CEOofEOD","MadamDeliverables","ChairmanOfExcel","SapaCannotWin","YabaToYale","MushinToMars","GraceAndData","VisaLoading","OgaDeadline","ResumeGoblin","CorporateSideQuest","GrantGoblin","BrooklynOrbit","OfferLetterEra"];
-const ALIAS_TICKETS = [...CURATED_ALIASES, 'StarGirl', 'StarGirl', 'StarGirl', 'StarGirl', 'StarBoy', 'StarBoy', 'StarBoy', 'StarBoy'];
-const genAlias = () => Math.random() < .85 ? pick(ALIAS_TICKETS) : pick(ADJ) + pick(NOUN) + (10 + Math.floor(Math.random() * 90));
+// Fun pseudonyms use curated specials plus compatible mix-and-match templates.
+// All naming families are available to everyone; no gender or location inference.
+const CURATED_ALIASES = ['StarGirl', 'StarBoy', 'OgaKPI', 'NoMoreUrgent2k', 'WeGoMakeAm',
+  'MushinUltra', 'CVMinister', 'JapaLoading', 'SoftLifePending', 'CEOofEOD',
+  'MadamDeliverables', 'ChairmanOfExcel', 'SapaCannotWin', 'YabaToYale',
+  'MushinToMars', 'GraceAndData', 'VisaLoading', 'OgaDeadline', 'ResumeGoblin',
+  'CorporateSideQuest', 'GrantGoblin', 'BrooklynOrbit', 'OfferLetterEra'];
+// StarGirl/StarBoy are equally boosted for alpha, not tied to any user attribute.
+const ALIAS_TICKETS = [...CURATED_ALIASES, ...Array(8).fill('StarGirl'), ...Array(8).fill('StarBoy')];
+const ALIAS_PARTS = {
+  naijaPlaces: ['Oshodi', 'Yaba', 'Mushin', 'Lekki', 'Agege', 'Surulere', 'Ibadan', 'Ilorin', 'Kano', 'Enugu', 'Abuja', 'Ikeja'],
+  usPlaces: ['Brooklyn', 'Queens', 'Austin', 'Boston', 'Chicago', 'Atlanta', 'Seattle', 'Harlem'],
+  destinations: ['Oxford', 'Yale', 'MIT', 'Stanford', 'Mars', 'London', 'Harvard', 'Berkeley'],
+  titles: ['Oga', 'Madam', 'Chairman', 'Minister', 'Captain', 'Chief', 'Professor'],
+  pursuits: ['Scholarships', 'Grants', 'Deadlines', 'Research', 'CGPA', 'Excel', 'KPI', 'Funding'],
+  academic: ['CGPA', 'Thesis', 'Grant', 'Research', 'Scholarship', 'Visa', 'Campus'],
+  powers: ['Guru', 'Titan', 'Wizard', 'Hunter', 'Magnet', 'Boss', 'Master'],
+  corporate: ['KPI', 'Excel', 'EOD', 'Inbox', 'Meeting', 'Deadline', 'Deliverables'],
+  roles: ['Warrior', 'Wizard', 'Ninja', 'Master', 'Boss', 'Champion'],
+  hustle: ['Sapa', 'Japa', 'Visa', 'Funding', 'Offer', 'SoftLife'],
+  endings: ['Loading', 'Pending', 'CannotWin', 'Incoming', 'Unlocked', 'Era']
+};
+const ALIAS_PATTERNS = [
+  () => pick(ALIAS_PARTS.naijaPlaces) + 'To' + pick(ALIAS_PARTS.destinations),
+  () => pick(ALIAS_PARTS.usPlaces) + 'To' + pick(ALIAS_PARTS.destinations),
+  () => pick(ALIAS_PARTS.titles) + 'Of' + pick(ALIAS_PARTS.pursuits),
+  () => pick(ALIAS_PARTS.titles) + pick(ALIAS_PARTS.pursuits),
+  () => pick(ALIAS_PARTS.academic) + pick(ALIAS_PARTS.powers),
+  () => pick(ALIAS_PARTS.corporate) + pick(ALIAS_PARTS.roles),
+  () => pick(ALIAS_PARTS.hustle) + pick(ALIAS_PARTS.endings),
+  () => pick(ALIAS_PARTS.naijaPlaces) + pick(['Ultra', 'Prime', 'Oracle', 'Nomad']),
+  () => pick(ALIAS_PARTS.usPlaces) + pick(['Orbit', 'SideQuest', 'Prime', 'Dreamer'])
+];
+const genAlias = () => {
+  // Try fresh mixes first; the existing aliasCheck/uniqueness checks remain in callers.
+  for (let i = 0; i < 24; i++) {
+    const n = Math.random();
+    const name = n < .2 ? pick(ALIAS_TICKETS)
+      : n < .94 ? pick(ALIAS_PATTERNS)()
+      : pick(ADJ) + pick(NOUN) + (10 + Math.floor(Math.random() * 90));
+    if (name.length >= 3 && name.length <= 24 && /^[A-Za-z0-9_.]+$/.test(name)) return name;
+  }
+  return pick(ALIAS_TICKETS);
+};
 const hue = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 const AV = ['#3358FF', '#7C4DFF', '#F26A2E', '#0FA97A', '#E8365A', '#0B93D9', '#D99A00', '#5B5FC7', '#C2410C', '#0E7490'];
 const initials = s => { const caps = String(s).match(/[A-Z]/g); if (caps && caps.length) return caps.slice(0, 2).join(''); return String(s).trim().split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '?'; };
