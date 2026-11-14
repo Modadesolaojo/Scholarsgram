@@ -3,12 +3,11 @@
    Photos: crop (drag + zoom) → 256×256 WebP ~80% in the browser, which also
    strips location data. Prototype keeps it locally (S.myPhoto). Production:
    Supabase Storage bucket "avatars", path {public_id}/{random}.webp.
-   Pseudonyms: own choice or dice, 3–24 chars, unique, at most one change
-   every 30 days, history visible, old names reserved for 90 days.
+   Pseudonyms: own choice or dice, 3–24 chars, unique, three changes, then a 30-day cooldown, history visible, old names reserved for 90 days.
    ===================================================================== */
 
 const PHOTO = { maxBytes: 8 * 1024 * 1024, types: ['image/jpeg', 'image/png', 'image/webp'], perDay: 5 };
-const ALIAS = { min: 3, max: 24, changeDays: 30, reserveDays: 90,
+const ALIAS = { min: 3, max: 24, changeDays: 30, changeLimit: 3, reserveDays: 90,
   reserved: ['admin', 'administrator', 'scholarsgram', 'moderator', 'mod', 'support', 'staff', 'official', 'anonymous'],
   profanity: ['fuck', 'shit', 'bitch', 'bastard', 'asshole', 'dick', 'pussy', 'cunt', 'slut', 'whore', 'wanker', 'porn', 'sex'] };
 
@@ -127,27 +126,29 @@ let aliasT;
 INPUTS['alias-in'] = el => { clearTimeout(aliasT); aliasT = setTimeout(() => { const r = aliasCheck(el.value), box = $(el.dataset.msg);
   if (box) box.innerHTML = el.value.trim() ? aliasMsgHTML(r) : ''; const big = $(el.dataset.big), av = $(el.dataset.av);
   if (r.ok && big) { big.textContent = el.value.trim(); if (av) av.innerHTML = avatar(el.value.trim(), 'lg'); } }, 180); };
-const nextAliasChange = () => S.me?.aliasChangedAt ? S.me.aliasChangedAt + ALIAS.changeDays * D : 0;
+const aliasChangesUsed = () => S.me?.aliasCooldownUntil && S.me.aliasCooldownUntil <= now() ? 0 : Math.min(ALIAS.changeLimit, S.me?.aliasChangeCount || 0);
+const nextAliasChange = () => S.me?.aliasCooldownUntil > now() ? S.me.aliasCooldownUntil : 0;
 function aliasHistoryHTML(list) {
   if (!list || !list.length) return '';
   return `<div class="prev-names"><div class="mini-label">Previously known as</div>${list.slice().reverse().map(h => `<div class="pn"><b>${esc(h.alias)}</b><span class="faint">${new Date(h.from).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })} – ${new Date(h.to).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</span></div>`).join('')}</div>`;
 }
 function changeAliasModal() {
-  const next = nextAliasChange(), locked = next > now();
+  const next = nextAliasChange(), locked = next > now(), remaining = Math.max(0, ALIAS.changeLimit - aliasChangesUsed());
   modal(`<form class="modal narrow" data-form="alias-change" role="dialog" aria-modal="true" aria-labelledby="alT"><div class="m-head"><h3 id="alT">Change pseudonym</h3>${xBtn}</div>
     <div class="m-body" style="text-align:center"><div style="display:flex;justify-content:center" id="alAv">${avatar(S.me.alias, 'lg')}</div><div class="alias-big" id="alBig">${esc(S.me.alias)}</div>
-      ${locked ? `<div class="callout c-gold" style="text-align:left;margin-top:12px">${I.clock}<div class="grow">You can change it again on <b>${new Date(next).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</b>. Pseudonyms change at most once every ${ALIAS.changeDays} days so people can keep track of who they're talking to.</div></div>`
-      : `<button type="button" class="btn btn-ghost dice-btn" data-action="alias-roll" style="margin:6px 0 12px">${diceHTML(20)}<span>Suggest one</span></button>
+      ${locked ? `<div class="callout c-gold" style="text-align:left;margin-top:12px">${I.clock}<div class="grow">You can change it again on <b>${new Date(next).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</b>. You've used all ${ALIAS.changeLimit} changes. Another ${ALIAS.changeLimit} become available after the ${ALIAS.changeDays}-day cooldown.</div></div>`
+      : `<p class="help" aria-live="polite">${remaining} of ${ALIAS.changeLimit} pseudonym changes remaining.</p><button type="button" class="btn btn-ghost dice-btn" data-action="alias-roll" style="margin:6px 0 12px">${diceHTML(20)}<span>Suggest one</span></button>
         <label class="lbl" for="alIn" style="text-align:left">Or type your own</label>
         <input id="alIn" name="alias" class="field" maxlength="${ALIAS.max}" autocomplete="off" spellcheck="false" placeholder="e.g. NightOwl_Ade" data-input="alias-in" data-msg="#alMsg" data-big="#alBig" data-av="#alAv">
         <div id="alMsg" class="alias-msgbox" aria-live="polite"></div>
-        <p class="help" style="text-align:left">3–24 letters, numbers, underscore or dot. You can change it once every ${ALIAS.changeDays} days. Your old name stays visible on your profile and is reserved for ${ALIAS.reserveDays} days.</p>`}
+        <p class="help" style="text-align:left">3–24 letters, numbers, underscore or dot. You get ${ALIAS.changeLimit} changes, followed by a ${ALIAS.changeDays}-day cooldown after the third. Your old name stays visible on your profile and is reserved for ${ALIAS.reserveDays} days.</p>`}
       ${aliasHistoryHTML(S.me.history)}</div>
     <div class="m-foot" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close">${locked ? 'Close' : 'Cancel'}</button>${locked ? '' : `<button type="submit" class="btn btn-primary">Save</button>`}</div></form>`);
 }
 FORMS['alias-change'] = f => {
   const v = f.alias.value.trim(), r = aliasCheck(v);
   if (!r.ok || r.same) { $('#alMsg').innerHTML = aliasMsgHTML(r.same ? { ok: false, msg: 'Choose a new name.' } : r); f.alias.focus(); return; }
+  if (nextAliasChange() > now()) { changeAliasModal(); return; }
   const old = S.me.alias; api.setAlias(v); closeModal(); toast(`${old} is now ${v}`, 'sparkle'); render();
 };
 Object.assign(ACTIONS, {
@@ -162,9 +163,12 @@ api.setAlias = alias => {
   const old = S.me.alias, h = S.me.history || (S.me.history = []);
   h.push({ alias: old, from: S.me.aliasSince || S.me.joined, to: now() });
   S.reservedAliases.push({ alias: old, until: now() + ALIAS.reserveDays * D });
+  const used = aliasChangesUsed();
+  S.me.aliasChangeCount = used + 1;
+  S.me.aliasCooldownUntil = S.me.aliasChangeCount >= ALIAS.changeLimit ? now() + ALIAS.changeDays * D : 0;
   S.me.aliasSince = now(); S.me.aliasChangedAt = now();
   S.aliasHistory[alias] = h.slice();
   return _setAlias(alias);
 };
 const _createProfile = api.createProfile;
-api.createProfile = alias => { _createProfile(alias); S.me.history = []; S.me.aliasSince = now(); persist(); };
+api.createProfile = alias => { _createProfile(alias); S.me.history = []; S.me.aliasSince = now(); S.me.aliasChangeCount = 0; S.me.aliasCooldownUntil = 0; persist(); };
