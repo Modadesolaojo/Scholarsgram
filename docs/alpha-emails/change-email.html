@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>Confirm your new email</title></head>
+<body style="margin:0;padding:0;background:#F4F5FB;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">Confirm your new email address.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F5FB;padding:32px 12px;"><tr><td align="center">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#FFFFFF;border-radius:20px;border:1px solid #E4E6F2;">
+<tr><td align="center" style="padding:36px 32px 0;"><img src="https://scholarsgram.vercel.app/brand/mascot/email-wave.png" width="120" height="120" alt="Scholar, the ScholarsGram ghost" style="display:block;border:0;"></td></tr>
+<tr><td style="padding:12px 40px 4px;font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;text-align:center;">
+<div style="font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#6A4BFF;font-weight:700;">ScholarsGram · Alpha</div>
+<h1 style="margin:10px 0 12px;font-size:26px;line-height:1.25;color:#141A45;">Confirm your new email</h1>
+<p style="margin:0 0 22px;font-size:16px;line-height:1.6;color:#4A5073;">You asked to change the email on your ScholarsGram account. Tap below to confirm the new address.</p></td></tr>
+<tr><td align="center" style="padding:0 40px 8px;"><a href="{{ .ConfirmationURL }}" style="display:inline-block;background:#3D5BFF;color:#FFFFFF;text-decoration:none;font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;font-weight:700;font-size:16px;padding:14px 32px;border-radius:999px;">Confirm new email</a></td></tr>
+<tr><td style="padding:18px 40px 8px;font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;text-align:center;"><p style="margin:0;font-size:15px;line-height:1.6;color:#4A5073;">Once confirmed, use the new address to sign in.</p></td></tr>
+<tr><td style="padding:22px 40px 32px;font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;text-align:center;border-top:1px solid #EEF0F8;"><p style="margin:14px 0 0;font-size:12.5px;line-height:1.6;color:#8A90B0;">If this wasn't you, ignore this email and your address stays the same.<br>Button not working? Paste this link into your browser:<br><span style="word-break:break-all;color:#6A4BFF;">{{ .ConfirmationURL }}</span></p></td></tr>
+</table>
+<p style="font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:#8A90B0;margin:16px 0 0;">Sent to {{ .Email }} · scholarsgram.vercel.app</p>
+</td></tr></table></body></html>
