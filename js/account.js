@@ -5,7 +5,7 @@
    Production Auth is provided by supabase.js; demo Auth is development-only.
    ===================================================================== */
 
-let acctMode = 'login', acctEmail = '';
+let acctMode = 'login', acctEmail = '', acctDestination = '';
 const emailOk = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 const pwField = (name, label, ac) => `<label class="lbl" for="pw-${name}">${label}</label><div class="pw-wrap"><input id="pw-${name}" class="field" name="${name}" type="password" autocomplete="${ac}" minlength="8" required>
   <button type="button" data-action="pw-toggle" aria-label="Show password">${I.eye}</button></div>`;
@@ -33,7 +33,11 @@ FORMS.welcome = f => {
   finishLanding(f.name.value, CONFIG.demo && f.sample?.checked);
 };
 
-function openAccount(mode) { acctMode = mode || (signedIn() ? 'account' : 'login'); drawAccount(); }
+function openAccount(mode, destination = '') {
+  acctDestination = destination === '#/hub' || destination === '#/cohorts' ? destination : '';
+  acctMode = mode || (signedIn() ? 'account' : 'login');
+  drawAccount();
+}
 function drawAccount() {
   const a = CONFIG.demo ? S.account : authAccountView();
   const M = !CONFIG.demo && !a && !['login', 'signup', 'forgot', 'sent', 'reset'].includes(acctMode) ? 'login' : acctMode;
@@ -42,7 +46,7 @@ function drawAccount() {
   const demo = CONFIG.demo ? `<div class="demo-box"><b>Prototype only.</b> Any email and an 8+ character password works. Or jump straight in:
     <div class="row"><button type="button" class="btn btn-ghost btn-sm" data-action="acct-demo" data-role="member">Demo member</button><button type="button" class="btn btn-ghost btn-sm" data-action="acct-demo" data-role="admin">Demo admin</button></div></div>` : '';
   let body;
-  if (M === 'login') body = `<form class="m-body" data-form="auth-login" novalidate>${tabs}
+  if (M === 'login') body = `<form class="m-body" data-form="auth-login" data-destination="${acctDestination}" novalidate>${tabs}
       <label class="lbl" for="acEmail">Email</label><input id="acEmail" class="field" name="email" type="email" autocomplete="email" value="${esc(acctEmail)}" required>
       ${pwField('password', 'Password', 'current-password')}
       <div class="row" style="justify-content:flex-end;margin-top:8px"><button type="button" class="link-btn" data-action="acct-mode" data-m="forgot">Forgot password?</button></div>
@@ -113,12 +117,19 @@ function signInAs(email, { name = '', verified = true, role = 'member' } = {}) {
   S.account = { id: role === 'admin' ? 'acct-admin' : 'acct-demo', email, name: name || S.guestName || email.split('@')[0], verified, eligible: role === 'admin', role, createdAt: now() };
   S.started = true; S.hubSubs.forEach(s => { if (s.owner === 'guest') s.owner = S.account.id; }); persist();
 }
+function finishAccountLogin(destination) {
+  acctDestination = '';
+  closeModal();
+  if (destination === '#/hub' || destination === '#/cohorts') nav(destination);
+  else render();
+  toast('Signed in', 'checkCircle');
+}
 FORMS['auth-login'] = f => {
   const email = f.email.value.trim().toLowerCase(), pw = f.password.value; acctEmail = email;
   if (!emailOk(email)) return void ($('#acErr').textContent = 'Enter a valid email address.');
   if (pw.length < 8) return void ($('#acErr').textContent = 'Incorrect email or password.');
   signInAs(email, { role: CONFIG.demo && email.startsWith('admin@') ? 'admin' : 'member' });
-  closeModal(); toast('Signed in', 'checkCircle'); render();
+  finishAccountLogin(f.dataset?.destination);
 };
 FORMS['auth-signup'] = f => {
   const email = f.email.value.trim().toLowerCase(), pw = f.password.value, name = f.name.value.trim(); acctEmail = email;

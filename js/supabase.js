@@ -190,7 +190,7 @@ if (!CONFIG.demo) {
     try {
       const { data, error } = await AUTH_SERVICE.client.auth.signInWithPassword({ email, password });
       if (error || !await authRefresh(data?.session)) return authShowError('Incorrect email or password.');
-      closeModal(); render(); toast('Signed in', 'checkCircle');
+      finishAccountLogin(f.isConnected ? f.dataset.destination : '');
     } catch { authShowError('Incorrect email or password.'); }
   });
   FORMS['auth-signup'] = f => authSubmit(f, async () => {
