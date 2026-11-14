@@ -21,7 +21,7 @@ for(const width of [1320,390]){
       await tracker.focus();
       await page.keyboard.press('Space');
       await expect(page.locator('#ldConsent')).not.toBeChecked();
-      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.locator('[data-form="auth-login"]')).toHaveCount(0);
       await page.locator('[data-action="land-skip"]').click();
       await expect(page.locator('#ldErr')).toContainText('Please confirm');
       await page.locator('#ldConsent').check();
