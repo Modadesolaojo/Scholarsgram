@@ -90,9 +90,11 @@ test('pending intent survives a stale refresh and navigation, then old session c
   await page.evaluate(()=>nav('#/cohorts/post/p1'));
   await state(button(page,'helped'),true,3);
   await button(page,'same').click();
-  await page.evaluate(async()=>{await authSignOut();reactionTest.finish(1);});
+  await page.evaluate(()=>window.__authSwitch('other-account'));
+  await expect.poll(()=>page.evaluate(()=>cohortCloud.owner)).toBe('other-account');
   await expect.poll(()=>page.evaluate(()=>cohortReactions.pending.size)).toBe(0);
-  expect(await page.evaluate(()=>S.posts.length)).toBe(0);
+  await page.evaluate(async()=>{reactionTest.finish(1);await Promise.resolve();});
+  expect(await page.evaluate(()=>post('p1')?.mine.same || false)).toBe(false);
 });
 
 test('explicit loopback demo still toggles without cloud requests',async({page,context})=>{
