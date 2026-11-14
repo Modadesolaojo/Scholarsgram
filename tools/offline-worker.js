@@ -30,3 +30,28 @@ self.addEventListener('fetch', event => {
     return response || fetch(request);
   })());
 });
+
+/* Push: a generic ping only. The message carries no names or text, just the kind of event. */
+self.addEventListener('push', event => {
+  event.waitUntil((async () => {
+    let kind = 'dm';
+    try { kind = event.data.json().t === 'reply' ? 'reply' : 'dm'; } catch { /* generic ping */ }
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (windows.some(w => w.visibilityState === 'visible' && w.focused)) { windows.forEach(w => w.postMessage({ type: 'sg-open' })); return; }   // already looking at the app
+    const reply = kind === 'reply';
+    await self.registration.showNotification(reply ? 'New reply' : 'New message', {
+      body: reply ? 'Someone replied to you on ScholarsGram.' : 'You have a new message on ScholarsGram.',
+      icon: '/brand/mascot/mascot.webp', tag: 'sg-' + kind, renotify: true, data: { url: reply ? '/#/notifications' : '/#/messages' }
+    });
+  })());
+});
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const url = event.notification.data?.url || '/';
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = windows.find(w => new URL(w.url).origin === self.location.origin);
+    if (open) { await open.focus(); open.postMessage({ type: 'sg-open' }); try { await open.navigate(url); } catch { /* same-page fallback below */ } }
+    else await self.clients.openWindow(url);
+  })());
+});

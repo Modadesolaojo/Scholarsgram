@@ -552,7 +552,8 @@ function renderCohorts(r) {
     m.innerHTML = cohortsTabs(r) + `<div class="page-head"><div class="grow"><h1 class="page-title">Notifications</h1></div></div><div class="card" style="overflow:hidden">${S.notifs.length ? S.notifs.slice().reverse().map(n =>
       `<div class="notif ${n.read ? '' : 'unread'}" data-nav="${n.postId ? '#/cohorts/post/' + n.postId : n.conv ? '#/messages/' + n.conv : n.hub ? '#/hub/mine' : '#/cohorts/c/' + n.opp}">${avatar(n.alias, 'sm')}<div><div><b>${esc(n.alias)}</b> ${esc(n.text)} · <span class="faint">${ago(n.at)}</span></div><div class="q">${esc(n.preview)}</div></div></div>`).join('')
       : `<div class="empty"><div class="e">${I.bell}</div>Replies, reactions and cohort updates show up here.</div>`}</div>`;
-    if (S.notifs.some(n => !n.read)) setTimeout(() => { api.markNotifsRead(); renderShell(route()); }, 1200);
+    if (!CONFIG.demo) { notifCloud.load(); if (S.notifs.some(n => !n.read)) setTimeout(() => notifCloud.markRead(), 1200); }
+    else if (S.notifs.some(n => !n.read)) setTimeout(() => { api.markNotifsRead(); renderShell(route()); }, 1200);
   } else if (r.v === 'saved') {
     m.innerHTML = cohortsTabs(r) + `<div class="page-head"><div class="grow"><h1 class="page-title">Saved</h1></div></div>` + feed(S.posts.filter(p => p.saved), { empty: 'Save posts from their menu to find them here.', allowAhead: false });
   } else if (r.v === 'me') {
