@@ -252,7 +252,7 @@ Object.assign(ACTIONS, {
     I_.step = 'done'; drawImport(); S.tr.sort = 'deadline'; render();
   },
   'imp-undo': () => { const b = UI.imp.result?.batch; if (!b) return; const n = S.apps.filter(a => a.importBatch === b).length; S.apps = S.apps.filter(a => a.importBatch !== b); clearInvalidTrackerLinks();
-    S.importBatches = S.importBatches.filter(x => x.id !== b); persist(); closeModal(); toast(`Removed ${n} imported application${n === 1 ? '' : 's'}`, 'undo'); render(); }
+    S.importBatches = S.importBatches.filter(x => x.id !== b); const saved = persist(true); closeModal(); if (saved) toast(`Removed ${n} imported application${n === 1 ? '' : 's'}`, 'undo'); render(); }
 });
 Object.assign(CHANGES, {
   'imp-file': el => impFromFile(el.files[0]),
@@ -369,5 +369,5 @@ Object.assign(ACTIONS, {
   'li-all': () => (UI.liImgs || []).forEach(([src, name], i) => setTimeout(() => { const a = document.createElement('a'); a.href = src; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }, i * 400)),
   'sel-share': () => shareListModal(),
   'sel-del': () => { const n = UI.sel.size; confirmModal({ title: `Delete ${n} application${n === 1 ? '' : 's'}?`, body: 'Their pipelines are removed too. Attached documents stay in Documents.' + ([...UI.sel].some(trackerCloud.needsDelete) ? ' This will also remove their cloud copies.' : ''), ok: 'Delete', danger: true },
-    () => { const ids = [...UI.sel]; ids.forEach(id => trApi.remove(id,{cloudConfirmed:true})); UI.sel = new Set(); toast(`Deleted ${ids.length}`, 'trash'); render(); }); }
+    () => { const ids = [...UI.sel]; const saved = ids.map(id => trApi.remove(id,{cloudConfirmed:true})); UI.sel = new Set(); if (saved.every(Boolean)) toast(`Deleted ${ids.length}`, 'trash'); render(); }); }
 });

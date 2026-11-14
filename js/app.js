@@ -21,11 +21,13 @@ function render() {
       showLanding(needsConsent ? 'ask' : 'hero');
     }
   } else if ($('#landing')) hideLanding();
+  paintLocalSaveWarning();
 }
 
 /* generic actions */
 Object.assign(ACTIONS, {
   'close': () => closeModal(),
+  'local-save-retry': () => { if (persist(true)) toast('Changes saved on this device', 'check'); },
   'confirm-ok': () => { const f = confirmFn; confirmFn = null; closeModal(); f && f(); },
   'theme-toggle': () => { S.theme = S.theme === 'dark' ? 'light' : 'dark'; persist(); render(); const ld = $('#landing'); if (ld) showLanding(ld.dataset.step); },
   'back': () => { if (history.length > 1) history.back(); else nav('#/' + route().p); }
@@ -98,7 +100,7 @@ window.addEventListener('hashchange', () => {
   if (r.v !== 'messages') window.scrollTo({ top: 0 });
 });
 window.addEventListener('storage', e => {
-  if (e.key !== STORE) return;
+  if (e.key !== STORE || localSaveFailed || saveT !== undefined) return;
   if (CONFIG.demo) { loadState(); render(); return; }
   cohortCloud.syncOwner();
   hubCloud.syncOwner();

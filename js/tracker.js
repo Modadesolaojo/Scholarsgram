@@ -130,7 +130,7 @@ const trApi = {
     trackerAppDefaults(a, true); S.apps.unshift(a); clearInvalidTrackerLinks();
     UI.trSaveNotice = savedLinkNotice(a, null, now()); persist(true); return a;
   },
-  remove(id, { cloudConfirmed = false } = {}) { if (typeof trackerCloud !== 'undefined' && !trackerCloud.prepareDelete(id,cloudConfirmed)) return false; S.apps = S.apps.filter(a => a.id !== id); clearInvalidTrackerLinks(); persist(true); docsDetachApp(id); },
+  remove(id, { cloudConfirmed = false } = {}) { if (typeof trackerCloud !== 'undefined' && !trackerCloud.prepareDelete(id,cloudConfirmed)) return false; S.apps = S.apps.filter(a => a.id !== id); clearInvalidTrackerLinks(); const saved = persist(true); docsDetachApp(id); return saved; },
   setStatus(id, status, message = 'Status: ' + ST[status].label) {
     const a = appById(id); if (!a || a.status === status) return;
     setPipelineApplicationStatus(a, status, message);
@@ -204,7 +204,7 @@ function renderApps(r) {
     <div class="page-head">
       <div class="grow"><h1 class="page-title">${name ? esc(name) + '\'s applications' : 'Your applications'}<button type="button" class="title-edit" data-action="tr-name" aria-label="Edit the name shown in your tracker">${I.edit}</button></h1>
         <p class="page-sub">${all.length ? `${all.filter(isActive).length} active · ${all.length} total` : 'Track every application in one place.'}
-          <span class="sync-chip ${sync?.label === 'Synced' ? 'on' : ''}" style="margin-left:6px;vertical-align:1px" data-tracker-sync-status role="status">${sync ? (sync.label === 'Saved on this device' ? I.device : I.cloud) + sync.label : I.device + 'Saved on this device'}</span>
+          <span class="sync-chip ${sync?.label === 'Synced' ? 'on' : ''}" style="margin-left:6px;vertical-align:1px" data-tracker-sync-status role="status">${sync ? (['Saved on this device', 'Device save failed'].includes(sync.label) ? I.device : I.cloud) + sync.label : I.device + 'Saved on this device'}</span>
           <span class="sub" data-tracker-sync-details>${sync.deviceOnly && sync.label !== 'Saved on this device' ? ' · ' + sync.deviceOnly + ' device only' : ''}</span>
           <button type="button" class="link-btn" data-action="tr-sync-review" ${sync.label === 'Sync failed' && trackerCloud.allowed() ? '' : 'style="display:none"'}>Review sync</button></p></div>
       <div class="row"><button type="button" class="btn btn-ghost" data-action="imp-open">${I.upload}<span class="hide-xs">Import</span></button><button type="button" class="btn btn-primary" data-action="tr-add">${I.plus}Add application</button></div>
@@ -356,8 +356,8 @@ FORMS['tr-app'] = f => {
     generatePipeline(a);
     trackerCloud.enrollNew(a);
     if (PIPELINE_SUBMITTED.includes(a.status)) pipelineChange(a, at => completePreSubmission(a, at), { forceUndo: true, notice: UI.trSaveNotice });
-    else { persist(); toast('Application added' + UI.trSaveNotice, 'check'); }
-  } else if (!changedStatus) toast('Saved' + UI.trSaveNotice, 'check');
+    else if (persist(true)) toast('Application added' + UI.trSaveNotice, 'check');
+  } else if (!changedStatus && !localSaveFailed) toast('Saved' + UI.trSaveNotice, 'check');
   closeModal();
   if (!id) nav('#/tracker/app/' + a.id); else render();
 };
@@ -384,7 +384,7 @@ function importHubItems(ids) {
 FORMS['tr-import'] = f => {
   const ids = [...f.querySelectorAll('input[name="ids"]:checked')].map(x => x.value);
   if (!ids.length) { toast('Select at least one item'); return; }
-  const made = importHubItems(ids); closeModal(); toast(`Imported ${made.length} item${made.length > 1 ? 's' : ''}`, 'importI'); nav('#/tracker');
+  const made = importHubItems(ids); closeModal(); if (persist(true)) toast(`Imported ${made.length} item${made.length > 1 ? 's' : ''}`, 'importI'); nav('#/tracker');
 };
 
 function exportCSV(list = S.apps) {
@@ -426,7 +426,7 @@ Object.assign(ACTIONS, {
   'tr-edit': a => { UI.menu = null; appForm(a.dataset.id); },
   'tr-delete': a => { UI.menu = null; const app = appById(a.dataset.id);
     confirmModal({ title: 'Delete this application?', body: `<b>${esc(app.title)}</b> and its pipeline will be removed. Attached documents stay in Documents.${trackerCloud.needsDelete(app.id) ? ' This will also remove its cloud copy.' : ''}`, ok: 'Delete', danger: true },
-      () => { trApi.remove(app.id,{cloudConfirmed:true}); toast('Deleted', 'trash'); nav('#/tracker'); }); render(); },
+      () => { if (trApi.remove(app.id,{cloudConfirmed:true})) toast('Deleted', 'trash'); nav('#/tracker'); }); render(); },
   'tr-rowmenu': (a, e) => { e.stopPropagation(); UI.menu = UI.menu === 'a-' + a.dataset.id ? null : 'a-' + a.dataset.id; render(); },
   'tr-datamenu': (a, e) => { e.stopPropagation(); UI.menu = UI.menu === 'tr-data' ? null : 'tr-data'; render(); },
   'tr-view': a => { S.tr.view = a.dataset.v; if (a.dataset.v !== 'list') UI.sel = null; persist(); render(); },
@@ -439,7 +439,7 @@ Object.assign(ACTIONS, {
     if (!pendingRestore) return;
     if (a.dataset.mode === 'replace') S.apps = pendingRestore;
     else { const ids = new Set(S.apps.map(x => x.id)); pendingRestore.forEach(x => { if (!ids.has(x.id)) S.apps.push(x); }); }
-    clearInvalidTrackerLinks(); persist(true); closeModal(); toast(`Restored ${pendingRestore.length} application${pendingRestore.length === 1 ? '' : 's'}`, 'upload'); pendingRestore = null; nav('#/tracker');
+    clearInvalidTrackerLinks(); const saved = persist(true); closeModal(); if (saved) toast(`Restored ${pendingRestore.length} application${pendingRestore.length === 1 ? '' : 's'}`, 'upload'); pendingRestore = null; nav('#/tracker');
   },
   'tr-name': () => modal(`<form class="modal narrow" data-form="tr-name" role="dialog" aria-modal="true" aria-labelledby="nmT">
       <div class="m-head"><h3 id="nmT">Name shown in your tracker</h3>${xBtn}</div>
@@ -459,7 +459,7 @@ Object.assign(ACTIONS, {
 });
 FORMS['tr-name'] = f => {
   const v = f.name.value.trim().slice(0, 40);
-  S.guestName = v; if (CONFIG.demo && S.account) S.account.name = v || S.account.name; persist(); closeModal(); toast('Name updated', 'check'); render();
+  S.guestName = v; if (CONFIG.demo && S.account) S.account.name = v || S.account.name; const saved = persist(true); closeModal(); if (saved) toast('Name updated', 'check'); render();
 };
 Object.assign(CHANGES, {
   'tr-status': el => { trApi.setStatus(el.dataset.id, el.value); render(); },
