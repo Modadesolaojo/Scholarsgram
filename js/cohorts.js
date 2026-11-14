@@ -894,7 +894,7 @@ const cohortCloud = {
     dmCloud.unsubscribe();
     Object.assign(dmCloud, { th: {}, prof: {}, sig: '', loaded: false, failed: false });
   },
-  meFrom(m) { return m && m.alias ? { alias: m.alias, joined: m.joined, dmPref: m.dm_pref, readReceipts: m.read_receipts !== false, publicId: m.public_id, aliasChangedAt: m.alias_changed_at, aliasSince: m.alias_changed_at || m.joined, history: S.me?.history || [] } : null; },
+  meFrom(m) { return m && m.alias ? { alias: m.alias, joined: m.joined, dmPref: m.dm_pref, readReceipts: m.read_receipts !== false, publicId: m.public_id, aliasChangedAt: m.alias_changed_at, aliasChangeCount: m.alias_change_count || 0, aliasCooldownUntil: m.alias_cooldown_until || 0, aliasSince: m.alias_changed_at || m.joined, history: S.me?.history || [] } : null; },
   oppFrom(c) { return { id: c.id, type: c.type, name: c.name, org: c.org, cycle: c.cycle, deadline: c.deadline || 8e15, open: !c.deadline, general: !!c.general, dist: c.dist, small: c.small,
     total: c.members === null ? 1 : c.members }; },   // 1-4 members stay hidden: 1 only makes cnt() print "<5"
   journeyFrom(c) { return c.mine ? { stage: c.mine.stage, outcome: c.mine.outcome, since: c.mine.since, sync: !!c.mine.sync } : null; },
@@ -1106,6 +1106,7 @@ const cohortCloud = {
       return cohortCloud.call(async () => { await cohortCloud.rpc('report_create', { p_kind: 'post', p_target: ctx.id, p_reason: why || 'Something else' });
         closeModal(); toast('Report sent. Thanks for keeping Cohorts safe.', 'shield'); }); },
     'alias-change': f => {
+      if (nextAliasChange() > now()) { changeAliasModal(); return; }
       const v = f.alias.value.trim(), r = aliasCheck(v);
       if (!r.ok || r.same) { $('#alMsg').innerHTML = aliasMsgHTML(r.same ? { ok: false, msg: 'Choose a new name.' } : r); f.alias.focus(); return; }
       const old = S.me.alias, h = S.me.history || [];
