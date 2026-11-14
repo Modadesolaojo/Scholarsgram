@@ -261,6 +261,7 @@ select.st{appearance:none;-webkit-appearance:none;border:0;padding-right:22px;cu
 .post .more-menu{margin:-6px -8px 0 0}
 .more-menu .icon-btn{width:32px;height:32px;color:var(--faint)}
 .dd{position:absolute;right:0;top:36px;border-radius:var(--r2);padding:4px;min-width:210px;z-index:30;box-shadow:var(--shadow-float);animation:menuIn .14s ease}
+.cohort-post-menu[popover]{position:fixed;inset:auto;margin:0;width:210px;min-width:0;overflow:auto;overscroll-behavior:contain}
 @keyframes menuIn{from{opacity:0;transform:translateY(-4px)}}
 .dd button,.dd a,.dd label{display:flex;gap:10px;align-items:center;width:100%;height:36px;padding:0 10px;border-radius:var(--r1);font-size:14px;text-align:left;color:var(--text);cursor:pointer}
 .dd svg{width:16px;height:16px;color:var(--muted)}

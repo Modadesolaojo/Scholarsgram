@@ -21,6 +21,7 @@ function render() {
       showLanding(needsConsent ? 'ask' : 'hero');
     }
   } else if ($('#landing')) hideLanding();
+  openRenderedCohortPostMenu();
   paintLocalSaveWarning();
 }
 
@@ -35,6 +36,8 @@ Object.assign(ACTIONS, {
 
 document.addEventListener('click', e => {
   const t = e.target;
+  const postMenu = $('.cohort-post-menu');
+  if (postMenu && !postMenu.contains(t) && !t.closest('.post [data-action="menu"]')) closeCohortPostMenu();
   const sb = t.closest('form[data-form] button[type="submit"], form[data-form] button:not([type])');
   if (sb && !sb.disabled) { e.preventDefault(); submitForm(sb.closest('form[data-form]')); return; }
   // In-app links: route via JS so they also work inside sandboxed/srcdoc previews.
@@ -54,6 +57,7 @@ document.addEventListener('click', e => {
     if (!/menu$/.test(act) && UI.menu && !a.closest('.dd')) { UI.menu = null; $$('.main .dd, .left .dd').forEach(d => d.remove()); }
     else if (a.closest('.dd') && !/menu$/.test(act)) UI.menu = null;
     if (a.tagName === 'A' && act !== 'close-nav' && a.target !== '_blank') e.preventDefault();
+    if (a.closest('.cohort-post-menu')) closeCohortPostMenu(true);
     ACTIONS[act](a, e);
     return;
   }
@@ -80,6 +84,18 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('keydown', e => {
   const ae = document.activeElement;
+  const postMenu = $('.cohort-post-menu');
+  if (postMenu && !modalOpen()) {
+    if (e.key === 'Escape') { e.preventDefault(); closeCohortPostMenu(true); return; }
+    if (postMenu.contains(ae) && ['ArrowDown','ArrowUp','Home','End'].includes(e.key)) {
+      e.preventDefault();
+      const items = [...postMenu.querySelectorAll('[role="menuitem"]')];
+      const index = items.indexOf(ae);
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 :
+        (index + items.length + (e.key === 'ArrowDown' ? 1 : -1)) % items.length;
+      items[next].focus(); return;
+    }
+  }
   if (ae && ae.id === 'dmBox' && e.key === 'Enter' && !e.shiftKey && finePointer && !e.isComposing) { e.preventDefault(); submitForm(ae.closest('form[data-form]')); return; }
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { const f = ae?.closest('form[data-form]'); if (f) { e.preventDefault(); submitForm(f); return; } }
   if (e.key === 'Enter' && !e.isComposing && ae && ae.tagName === 'INPUT' && !/checkbox|radio|file|button|submit/.test(ae.type)) { const f = ae.closest('form[data-form]'); if (f) { e.preventDefault(); submitForm(f); return; } }

@@ -236,18 +236,61 @@ const reactBar = (p, detail) => {
     <span class="spacer"></span>
     ${detail ? `<button type="button" class="act ${p.saved ? 'saved' : ''}" data-action="save" data-id="${p.id}" aria-label="${p.saved ? 'Unsave' : 'Save'}">${I.save}</button><button type="button" class="act" data-action="share-dm" data-id="${p.id}" aria-label="Send in a message">${I.send}</button>` : ''}</div>`;
 };
+function positionCohortPostMenu(menu = $('.cohort-post-menu')) {
+  if (!menu?.matches(':popover-open')) return;
+  const trigger = menu.previousElementSibling;
+  const anchor = trigger.getBoundingClientRect();
+  const viewport = window.visualViewport;
+  const left = (viewport?.offsetLeft || 0) + 8;
+  const top = (viewport?.offsetTop || 0) + 8;
+  const right = left + (viewport?.width || document.documentElement.clientWidth) - 16;
+  const bottom = top + (viewport?.height || window.innerHeight) - 16;
+  if (anchor.bottom <= top || anchor.top >= bottom) { closeCohortPostMenu(); return; }
+  menu.style.maxWidth = (right - left) + 'px';
+  menu.style.maxHeight = '';
+  const below = Math.max(0, bottom - anchor.bottom - 4);
+  const above = Math.max(0, anchor.top - top - 4);
+  const flip = menu.scrollHeight > below && above > below;
+  menu.style.maxHeight = (flip ? above : below) + 'px';
+  const bounds = menu.getBoundingClientRect();
+  menu.style.left = clamp(anchor.right - bounds.width, left, right - bounds.width) + 'px';
+  menu.style.top = (flip ? anchor.top - 4 - bounds.height : anchor.bottom + 4) + 'px';
+}
+function closeCohortPostMenu(restoreFocus = false) {
+  const menu = $('.cohort-post-menu');
+  if (!menu) return;
+  const trigger = menu.previousElementSibling;
+  UI.menu = null;
+  menu.remove();
+  trigger.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) trigger.focus({preventScroll:true});
+}
+function openRenderedCohortPostMenu() {
+  const menu = $('.cohort-post-menu');
+  if (!menu) return;
+  menu.showPopover();
+  positionCohortPostMenu(menu);
+}
+window.addEventListener('scroll', () => positionCohortPostMenu(), true);
+window.addEventListener('resize', () => positionCohortPostMenu());
+window.visualViewport?.addEventListener('resize', () => positionCohortPostMenu());
+window.visualViewport?.addEventListener('scroll', () => positionCohortPostMenu());
+
+function cohortPostMenuHTML(p, mine) {
+  return `<div class="dd glass cohort-post-menu" popover="manual" role="menu">
+      <button type="button" role="menuitem" data-action="share-dm" data-id="${p.id}">${I.send}Send in a message</button><button type="button" role="menuitem" data-action="share" data-id="${p.id}">${I.link}Copy link</button>
+      <button type="button" role="menuitem" data-action="save" data-id="${p.id}">${I.save}${p.saved ? 'Unsave' : 'Save'}</button><button type="button" role="menuitem" data-action="hide" data-id="${p.id}">${I.eyeOff}Hide</button><hr>
+      ${mine ? `<button type="button" role="menuitem" class="danger" data-action="delete" data-id="${p.id}">${I.trash}Delete</button>` : `<button type="button" role="menuitem" class="danger" data-action="report" data-id="${p.id}">${I.flag}Report</button>`}</div>`;
+}
 function postHTML(p, detail = false) {
   const o = opp(p.cohort); if (!o) return '';
   const name = p.anon ? 'Anonymous' : nameOf(p), mine = p.alias === '@me', proven = mine ? iAmProven(p.cohort) : p.proven, d = stepsAhead(p);
-  const menu = UI.menu === p.id ? `<div class="dd glass" role="menu">
-      <button type="button" data-action="share-dm" data-id="${p.id}">${I.send}Send in a message</button><button type="button" data-action="share" data-id="${p.id}">${I.link}Copy link</button>
-      <button type="button" data-action="save" data-id="${p.id}">${I.save}${p.saved ? 'Unsave' : 'Save'}</button><button type="button" data-action="hide" data-id="${p.id}">${I.eyeOff}Hide</button><hr>
-      ${mine ? `<button type="button" class="danger" data-action="delete" data-id="${p.id}">${I.trash}Delete</button>` : `<button type="button" class="danger" data-action="report" data-id="${p.id}">${I.flag}Report</button>`}</div>` : '';
+  const menu = UI.menu === p.id ? cohortPostMenuHTML(p, mine) : '';
   return `<article class="post ${detail ? 'detail' : ''}" ${detail ? '' : `data-open="${p.id}"`}>
     <div class="p-head">${avatar(name, '', p.anon)}<div class="p-meta">
       <div class="p-line">${aliasEl(p, name)}${proven && !p.anon ? `<span class="proven" title="Proven: got through this cohort">${I.check}${detail ? 'Proven' : ''}</span>` : ''}${mine ? '<span class="you">(you)</span>' : ''}<span class="dot">·</span><span class="faint">${ago(p.createdAt)}</span></div>
       <div class="p-sub">${stagePill(o, p.stage)}<span class="dot">·</span><a class="cohort-link" href="#/cohorts/c/${o.id}" data-stop>${esc(o.name)}</a>${d !== null && d >= 1 && !mine ? `<span class="dot">·</span><span class="ahead">${d === 1 ? '1 step ahead' : d + ' steps ahead'}</span>` : ''}</div></div>
-      <div class="more-menu"><button type="button" class="icon-btn" data-action="menu" data-id="${p.id}" aria-label="More options">${I.dots}</button>${menu}</div></div>
+      <div class="more-menu"><button type="button" class="icon-btn" data-action="menu" data-id="${p.id}" aria-label="More options" aria-haspopup="menu" aria-expanded="${!!menu}">${I.dots}</button>${menu}</div></div>
     <div class="p-body-wrap">${detail ? `<div class="kind" style="margin-top:12px">${kIcon(p.kind)}${p.kind}</div>` : ''}
       <div class="p-title">${fmt(p.title, UI.cq)}</div>
       ${p.body ? `<div class="p-body ${detail ? '' : 'clamp'}">${fmt(detail ? p.body : p.body.replace(/\s*\n+\s*/g, ' '), UI.cq)}</div>` : ''}${postChartHTML(p, detail)}${reactBar(p, detail)}</div></article>`;
@@ -1263,7 +1306,18 @@ Object.assign(ACTIONS, {
   'disc-type': reRender(a => { UI.discType = a.dataset.t; }),
   'room-stage': reRender(a => { UI.roomStage = a.dataset.s; }),
   'csort': reRender(a => { S.cSort = a.dataset.s; persist(); }),
-  'menu': reRender((a, e) => { e.stopPropagation(); UI.menu = UI.menu === a.dataset.id ? null : a.dataset.id; }),
+  'menu': (a, e) => {
+    e.stopPropagation();
+    if (UI.menu === a.dataset.id) { closeCohortPostMenu(true); return; }
+    closeCohortPostMenu();
+    const p = post(a.dataset.id);
+    if (!p) return;
+    UI.menu = p.id;
+    a.setAttribute('aria-expanded', 'true');
+    a.insertAdjacentHTML('afterend', cohortPostMenuHTML(p, p.alias === '@me'));
+    openRenderedCohortPostMenu();
+    $('.cohort-post-menu [role="menuitem"]')?.focus({preventScroll:true});
+  },
   'save': reRender((a, e) => { e.stopPropagation(); UI.menu = null; toast(api.toggleSave(a.dataset.id) ? 'Saved' : 'Removed from saved', 'save'); }),
   'hide': a => { UI.menu = null; api.hide(a.dataset.id); toast('Post hidden', 'eyeOff'); if (route().v === 'post') nav('#/cohorts'); else render(); },
   'report': a => { UI.menu = null; const p = post(a.dataset.id); reportModal({ kind: 'post', label: 'post', id: p.id }); },
