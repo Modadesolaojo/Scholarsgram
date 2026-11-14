@@ -109,7 +109,7 @@ const trackerCloud = (() => {
     if (!chip) return;
     const { label, deviceOnly } = summary();
     if (chip.textContent.trim() !== label) {
-      chip.innerHTML = (label === 'Saved on this device' ? I.device : I.cloud) + label;
+      chip.innerHTML = (['Saved on this device', 'Device save failed'].includes(label) ? I.device : I.cloud) + label;
       chip.classList.toggle('on', label === 'Synced');
     }
     const details = $('[data-tracker-sync-details]');
@@ -423,6 +423,7 @@ const trackerCloud = (() => {
   }
   function summary() {
     const ac = account();
+    if (localSaveFailed && !ac) return { label: 'Device save failed', clean: false, deviceOnly: S.apps.length };
     if (!ac) return { label: 'Saved on this device', clean: true, deviceOnly: S.apps.length };
     const records = Object.values(ac.meta);
     const deviceOnly = S.apps.filter(a => !ac.meta[a.id]?.approved).length;
@@ -447,7 +448,7 @@ const trackerCloud = (() => {
   }
   window.addEventListener('online',()=>{ if (allowed()) flush(true); paint(); });
   window.addEventListener('offline',paint);
-  return { allowed, sessionChanged, invalidate, restoreOffline, hideAccount, enrollNew, showOffer, dismissOffer, capture, storage, flush, merge, candidates, summary, needsDelete, prepareDelete, linkExists,
+  return { allowed, sessionChanged, invalidate, restoreOffline, hideAccount, enrollNew, showOffer, dismissOffer, capture, storage, paintStatus, flush, merge, candidates, summary, needsDelete, prepareDelete, linkExists,
     offlineWorkspace: () => offlineOwner,
     syncNewEnabled: () => !!account()?.syncNew,
     onLoad() {
@@ -488,9 +489,9 @@ if (!CONFIG.demo) {
       }
       const result=await trackerCloud.merge(ids, { defer: true, syncNew: !!f.elements.syncNew?.checked });
       if(!f.isConnected&&(!f.dataset.confirmConflict||modalOpen()))return;
-      if (!result.count) { closeModal(); toast('Sync preference saved', 'check'); render(); }
+      if (!result.count) { closeModal(); if (!localSaveFailed) toast('Sync preference saved', 'check'); render(); }
       else if (result.complete) {closeModal();toast('Merged '+result.count+' record'+(result.count===1?'':'s')+' into your account'+(result.unlinked?' · '+result.unlinked+' linked admission not selected; link left empty':''),'cloud');render();}
-      else { closeModal(); toast(result.conflicted ? 'Saved on this device. Review the sync conflict.' : 'Saved on this device. Waiting to sync.' + (result.unlinked ? ' Unselected link left empty in the account copy.' : ''), 'cloud'); render(); }
+      else { closeModal(); if (!localSaveFailed) toast(result.conflicted ? 'Saved on this device. Review the sync conflict.' : 'Saved on this device. Waiting to sync.' + (result.unlinked ? ' Unselected link left empty in the account copy.' : ''), 'cloud'); render(); }
     } catch(error) { toast(error.message,'alert'); }
     finally {delete f.dataset.busy;if(button)button.disabled=false;}
   };

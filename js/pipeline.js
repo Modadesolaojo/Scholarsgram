@@ -281,9 +281,9 @@ function pipelineChange(a, change, { primaryId, message = 'Complete', forceUndo 
   });
   const afterStatus = a.status, afterUpdated = a.updatedAt;
   const additional = changes.filter(c => c.id !== primaryId).length;
-  persist(true);
-  if (!forceUndo && !additional && status.value === a.status) { toast(message + notice, 'check'); return; }
-  toast('Also marked ' + additional + ' earlier requirements as done' + notice, 'check', () => {
+  const saved = persist(true);
+  if (!forceUndo && !additional && status.value === a.status) { if (saved) toast(message + notice, 'check'); return; }
+  toast(saved ? 'Also marked ' + additional + ' earlier requirements as done' + notice : 'Changes are in memory only', saved ? 'check' : 'alert', () => {
     const app = appById(a.id); if (!app || app !== a) return;
     const restore = (o, k, v) => { if (v.present) o[k] = v.value; else delete o[k]; };
     for (const c of changes) {
@@ -351,7 +351,7 @@ FORMS['pl-task'] = f => {
     }, { primaryId: t.id, message: 'Requirement saved', forceUndo: completing && ['submit', 'request_references', 'send_recommendation_requests'].includes(t.key) });
   } else {
     t = mkTask({ ...data, completedAt: data.status === 'complete' ? now() : null }); a.pipeline.push(t);
-    a.updatedAt = now(); persist(true); toast('Requirement added', 'check');
+    a.updatedAt = now(); if (persist(true)) toast('Requirement added', 'check');
   }
   UI.plFresh = t.id; closeModal(); render();
 };
@@ -372,8 +372,8 @@ Object.assign(ACTIONS, {
   'pl-menu': (a, e) => { e.stopPropagation(); UI.menu = UI.menu === 'pl' ? null : 'pl'; render(); },
   'pl-hide-nr': () => { UI.menu = null; UI.plHideNR = !UI.plHideNR; render(); },
   'pl-regen': a => { UI.menu = null; const app = appById(a.dataset.app), have = new Set(app.pipeline.map(t => t.title.toLowerCase()));
-    const add = templateTasks(app.category).filter(t => !have.has(t.title.toLowerCase())); app.pipeline.push(...add); persist(true);
-    toast(add.length ? `Added ${add.length} template item${add.length > 1 ? 's' : ''}` : 'Nothing missing from the template', 'refresh'); render(); },
+    const add = templateTasks(app.category).filter(t => !have.has(t.title.toLowerCase())); app.pipeline.push(...add); const saved = persist(true);
+    if (saved) toast(add.length ? `Added ${add.length} template item${add.length > 1 ? 's' : ''}` : 'Nothing missing from the template', 'refresh'); render(); },
   'pl-all-done': el => {
     UI.menu = null; const a = appById(el.dataset.app);
     pipelineChange(a, at => {
@@ -383,6 +383,6 @@ Object.assign(ACTIONS, {
     render();
   },
   'pl-set': a => { setTaskStatus(a.dataset.app, a.dataset.id, a.dataset.s); render(); },
-  'pl-del': a => { const app = appById(a.dataset.app); app.pipeline = app.pipeline.filter(t => t.id !== a.dataset.id); persist(true); closeModal(); toast('Requirement deleted', 'trash'); render(); }
+  'pl-del': a => { const app = appById(a.dataset.app); app.pipeline = app.pipeline.filter(t => t.id !== a.dataset.id); const saved = persist(true); closeModal(); if (saved) toast('Requirement deleted', 'trash'); render(); }
 });
 CHANGES['pl-status'] = el => { setTaskStatus(el.dataset.app, el.dataset.id, el.value); render(); };
