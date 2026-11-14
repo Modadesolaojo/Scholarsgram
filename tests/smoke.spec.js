@@ -91,7 +91,7 @@ test('v6: select and export an image', async ({ page }) => {
   await expect(page.locator('.li-grid img')).toHaveCount(1);
 });
 
-test('v6: pseudonym rules and 30-day lock', async ({ page }) => {
+test('v6: pseudonym rules and 30-day lock after three changes', async ({ page }) => {
   await page.click('#topActions [data-action="account"]');
   await page.click('[data-action="acct-demo"][data-role="member"]');
   await page.goto(URL + '#/cohorts');
@@ -103,6 +103,14 @@ test('v6: pseudonym rules and 30-day lock', async ({ page }) => {
   await page.goto(URL + '#/cohorts/me');
   await page.click('[data-action="alias-open"]');
   await page.fill('#alIn', 'Smoke_Three');
+  await page.click('[data-form="alias-change"] button[type=submit]');
+  await page.click('[data-action="alias-open"]');
+  await expect(page.locator('#modalRoot')).toContainText('2 of 3 pseudonym changes remaining');
+  await page.fill('#alIn', 'Smoke_Four');
+  await page.click('[data-form="alias-change"] button[type=submit]');
+  await page.click('[data-action="alias-open"]');
+  await expect(page.locator('#modalRoot')).toContainText('1 of 3 pseudonym changes remaining');
+  await page.fill('#alIn', 'Smoke_Five');
   await page.click('[data-form="alias-change"] button[type=submit]');
   await page.click('[data-action="alias-open"]');
   await expect(page.locator('#modalRoot')).toContainText('change it again on');
