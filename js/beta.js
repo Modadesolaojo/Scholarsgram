@@ -29,6 +29,28 @@ const betaCloud = {
 };
 const betaTag = f => `<span class="beta-tag">Beta</span><button type="button" class="link-btn beta-fb" data-action="support" data-prefill="Beta feedback (${esc(BETA_FEATURES[f]?.label || f)}): ">${I.msg}Feedback</button>`;
 const libVisible = () => betaOn('library');
+/* production: documents live in Supabase. Readers get the list without text; the text is fetched when a document is opened. */
+const libCloud = {
+  at: 0, busy: false, loaded: false, err: '', owner: null,
+  ok: () => hubCloud.client() && signedIn() && inBeta() && S.account?.adultConfirmed && betaOn('library'),
+  async load(force) {
+    const me = AUTH_SERVICE.user?.id || null;
+    if (libCloud.owner !== me) { libCloud.owner = me; Object.assign(libCloud, { at: 0, loaded: false, err: '' }); S.library = []; }
+    if (!libCloud.ok() || libCloud.busy || (!force && Date.now() - libCloud.at < 30000)) return;
+    libCloud.busy = true; libCloud.at = Date.now(); const rev = AUTH_SERVICE.revision;
+    try {
+      const [list, mine] = await Promise.all([hubCloud.rpc('library_list'), hubCloud.rpc('library_mine')]);
+      if (rev !== AUTH_SERVICE.revision) { libCloud.busy = false; return; }
+      const text = Object.fromEntries(S.library.map(x => [x.id, x.text]));
+      const mineIds = new Set(mine.map(x => x.id));
+      S.library = [...mine.map(x => ({ ...x, owner: 'me', mine: true, year: String(x.year), consentA: x.showInLibrary ? 1 : null, consentB: x.trainAI ? 1 : null, reports: 0 })),
+        ...list.filter(x => !mineIds.has(x.id)).map(x => ({ ...x, text: text[x.id] || '', status: 'approved', showInLibrary: true, trainAI: false, owner: 'other', createdAt: x.at, reports: 0 }))];
+      libCloud.loaded = true; libCloud.err = '';
+    } catch (e) { libCloud.err = hubMsg(e); }
+    libCloud.busy = false;
+    if (route().p === 'hub') render();
+  }
+};
 
 function seedLibrary() {
   if (!CONFIG.demo) return [];
@@ -144,6 +166,7 @@ function libraryView() {
   if (!signedIn()) return head + `<div class="card lib-gate">${mascotSVG({ size: 72, mood: 'read' })}<div><b>Sign in to read the Library</b><p class="sub">It's for signed-in members aged 18 and over who join the beta.</p><button type="button" class="btn btn-primary btn-sm" data-action="account">Sign in</button></div></div>`;
   if (!S.account?.adultConfirmed) return head + `<div class="card lib-gate">${mascotSVG({ size: 72, mood: 'read' })}<div><b>For members aged 18 and over</b><p class="sub">Confirm your age and the Community Guidelines to continue.</p><button type="button" class="btn btn-primary btn-sm" data-action="lib-adult">Confirm</button></div></div>`;
   if (!inBeta()) return head + `<div class="card lib-gate">${mascotSVG({ size: 72, mood: 'read' })}<div><b>The Library is in beta</b><p class="sub">Join the beta from your account to read and contribute. Beta features may change.</p><button type="button" class="btn btn-primary btn-sm" data-action="account">Open account</button></div></div>`;
+  if (!CONFIG.demo) { libCloud.load(); if (!libCloud.loaded) return head + (libCloud.err ? errorBox(libCloud.err, 'retry-lib') : pageLoader('Opening the Library…')); }
   const f = UI.libF || (UI.libF = { type: 'all', category: 'all', outcome: 'all', year: 'all' });
   const all = S.library.filter(x => x.status === 'approved' && x.showInLibrary), years = [...new Set(all.map(x => x.year))].sort().reverse();
   const L = all.filter(x => (f.type === 'all' || x.type === f.type) && (f.category === 'all' || x.category === f.category) && (f.outcome === 'all' || x.outcome === f.outcome) && (f.year === 'all' || x.year === f.year));
@@ -156,8 +179,12 @@ function libraryView() {
       : emptyBox('file', 'Nothing matches these filters yet.', 'No documents here')}
     <p class="note" style="margin-top:12px">${I.shield}<span>Read-only. Don't copy other people's work into your own applications; learn from the structure and decisions.</span></p>`;
 }
-function libViewer(id) {
+async function libViewer(id) {
   const x = S.library.find(d => d.id === id); if (!x) return;
+  if (!x.text && !CONFIG.demo) {
+    modal(`<div class="modal narrow" role="dialog" aria-modal="true" aria-label="Opening document">${pageLoader('Opening the document…')}</div>`);
+    try { x.text = (await hubCloud.rpc('library_get', { p_id: id })).text; } catch (e) { closeModal(); return void toast(hubMsg(e), 'alert'); }
+  }
   modal(`<div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="lvT"><div class="m-head"><div><div class="type">${esc(x.type)} · ${esc(x.year)}</div><h3 id="lvT">${esc(x.application)}</h3></div>${xBtn}</div>
     <div class="m-body"><div class="row" style="margin-bottom:10px">${outcomeTag(x.outcome)}${catTag(x.category)}${x.interview ? '<span class="tag c-slate">Interview</span>' : ''}</div>
       ${x.notes ? `<div class="review-note" style="margin:0 0 12px"><b>Notes from the applicant</b>${esc(x.notes)}</div>` : ''}
@@ -165,7 +192,7 @@ function libViewer(id) {
     <div class="m-foot"><button type="button" class="btn btn-ghost btn-sm" data-action="lib-report" data-id="${x.id}">${I.flag}Report</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-action="close">Close</button></div></div>`);
 }
 function libMine() {
-  const L = S.library.filter(x => x.owner === S.account.id);
+  const L = S.library.filter(x => x.mine || x.owner === S.account.id);
   modal(`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="lmT"><div class="m-head"><h3 id="lmT">My Library submissions</h3>${xBtn}</div>
     <div class="m-body">${L.length ? L.map(x => `<div class="sub-row" style="padding:12px 0"><span class="ficon c-brand">${esc(x.type.slice(0, 3).toUpperCase())}</span><div class="grow">
       <div class="t">${esc(x.application)}</div><div class="row" style="margin-top:4px">${subBadge(x.status === 'changes' ? 'changes_requested' : x.status === 'approved' ? 'published' : x.status)}${outcomeTag(x.outcome)}</div>
@@ -213,6 +240,14 @@ FORMS['lib-add'] = f => {
   if (!/^\d{4}$/.test(d.year)) return err('Add the year, e.g. 2026.');
   if (!d.redacted) return err('Please confirm you removed your private information.');
   if (!d.a && !d.b) return err('Choose at least one permission, (a) or (b).');
+  if (!CONFIG.demo) {
+    const btn = f.querySelector('[type="submit"]'); btn.disabled = true;
+    hubCloud.rpc('library_submit', { p_type: d.type, p_application: d.application, p_category: d.category, p_year: +d.year, p_outcome: d.outcome, p_interview: d.interview, p_notes: d.notes || null,
+      p_text: d.text.trim(), p_file_name: d.fileName || null, p_redacted: true, p_show: d.a, p_train: d.b })
+      .then(() => { UI.libDraft = null; UI.libErr = ''; closeModal(); toast('Submitted for review. Thank you.', 'send'); return libCloud.load(true); })
+      .catch(e => { btn.disabled = false; err(hubMsg(e)); });
+    return;
+  }
   S.library.unshift({ id: 'lib-' + uid(), owner: S.account.id, type: d.type, application: d.application, category: d.category, year: d.year, outcome: d.outcome, interview: d.interview, notes: d.notes, text: d.text.trim(), fileName: d.fileName,
     status: 'pending', showInLibrary: d.a, trainAI: d.b, consentA: d.a ? now() : null, consentB: d.b ? now() : null, createdAt: now(), reports: 0 });
   UI.libDraft = null; UI.libErr = ''; persist(); closeModal(); toast('Submitted for review. Thank you.', 'send');      // production: upload redacted text to private bucket "library"
@@ -228,14 +263,23 @@ let libT;
 INPUTS['lib-text'] = el => { clearTimeout(libT); libT = setTimeout(() => { UI.libDraft.text = el.value; const p = piiPreview(el.value), hl = $('#libHl'); if (hl) hl.innerHTML = p.html; const box = el.closest('.m-body').querySelector('.pii-ok, .pii-warn'); if (box) box.outerHTML = piiSummary(p.hits); }, 250); };
 CHANGES['lib-file'] = el => libFile(el.files[0]);
 CHANGES['lib-f'] = el => { UI.libF[el.dataset.k] = el.value; render(); };
-CHANGES['lib-perm'] = el => { const x = S.library.find(d => d.id === el.dataset.id); x[el.dataset.k] = el.checked; if (el.dataset.k === 'showInLibrary') x.consentA = el.checked ? now() : null; else x.consentB = el.checked ? now() : null; persist(); toast(el.checked ? 'Permission given' : 'Permission withdrawn', 'shield'); };
+CHANGES['lib-perm'] = el => { const x = S.library.find(d => d.id === el.dataset.id);
+  if (!CONFIG.demo) { const on = el.checked; el.disabled = true;
+    return void hubCloud.rpc('library_set_permission', { p_id: x.id, p_key: el.dataset.k, p_on: on })
+      .then(() => { x[el.dataset.k] = on; el.disabled = false; toast(on ? 'Permission given' : 'Permission withdrawn', 'shield'); })
+      .catch(e => { el.checked = !on; el.disabled = false; toast(hubMsg(e), 'alert'); }); }
+  x[el.dataset.k] = el.checked; if (el.dataset.k === 'showInLibrary') x.consentA = el.checked ? now() : null; else x.consentB = el.checked ? now() : null; persist(); toast(el.checked ? 'Permission given' : 'Permission withdrawn', 'shield'); };
 Object.assign(ACTIONS, {
   'lib-add': () => libAddModal(),
   'lib-mine': () => libMine(),
   'lib-view': a => libViewer(a.dataset.id),
   'lib-adult': () => adultModal(),
   'lib-redact': () => { const f = $('[data-form="lib-add"]'); readLibForm(f); UI.libDraft.text = redactAll(UI.libDraft.text); libAddModal(); toast('Redacted. Read it once more before submitting.', 'eyeOff'); },
-  'lib-report': a => { const x = S.library.find(d => d.id === a.dataset.id); x.reports = (x.reports || 0) + 1;
+  'retry-lib': () => { libCloud.err = ''; libCloud.load(true); render(); },
+  'lib-report': a => { const x = S.library.find(d => d.id === a.dataset.id);
+    if (!CONFIG.demo) return void hubCloud.rpc('library_report', { p_id: x.id, p_reason: 'Library document' }).then(() => { closeModal(); toast('Reported. A moderator will review it.', 'shield'); }).catch(e => toast(hubMsg(e), 'alert')); x.reports = (x.reports || 0) + 1;
     S.reports.unshift({ id: 'rp-' + uid(), kind: 'library', targetId: x.id, reason: 'Library document', alias: 'Library contributor', snapshot: { title: x.application, body: x.text.slice(0, 400) }, at: now(), status: 'open' }); persist(); closeModal(); toast('Reported. A moderator will review it.', 'shield'); },
-  'lib-del': a => confirmModal({ title: 'Withdraw and delete?', body: 'It is removed from the Library and from future training sets.', ok: 'Delete', danger: true }, () => { S.library = S.library.filter(d => d.id !== a.dataset.id); persist(); toast('Deleted', 'trash'); libMine(); })
+  'lib-del': a => confirmModal({ title: 'Withdraw and delete?', body: 'It is removed from the Library and from future training sets.', ok: 'Delete', danger: true }, async () => {
+    if (!CONFIG.demo) { try { await hubCloud.rpc('library_delete', { p_id: a.dataset.id }); } catch (e) { return void toast(hubMsg(e), 'alert'); } }
+    S.library = S.library.filter(d => d.id !== a.dataset.id); persist(); toast('Deleted', 'trash'); libMine(); })
 });
