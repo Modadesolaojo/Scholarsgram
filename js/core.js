@@ -233,6 +233,7 @@ const STORE = CONFIG.demo ? 'scholarsgram_v6_dev_demo' : 'scholarsgram_v6';
 const STORE_V5 = 'scholarsgram_v5';           // v5 data is migrated once on first v6 load
 let S = null;
 let saveT;
+let localSaveFailed = false;
 // Keep unsupported legacy records on disk, but never render them as live service data.
 // Tracker records, pipelines, imports and IndexedDB documents are not filtered or reset.
 const SHARED_UNAVAILABLE = 'This feature is unavailable until Supabase is connected.';
@@ -260,7 +261,35 @@ function stateToPersist() {
     ...preservedRemote, ...(typeof trackerCloud !== 'undefined' ? trackerCloud.storage() : {}),
     hubSubs: [...preservedSubs, ...S.hubSubs.filter(x => !x.cloud)] };
 }
-const persist = (immediate = false) => { const queued = typeof trackerCloud !== 'undefined' && trackerCloud.capture(); clearTimeout(saveT); const save = () => { try { localStorage.setItem(STORE, JSON.stringify(stateToPersist())); } catch { console.warn('Save failed'); } }; if (immediate === true || queued) save(); else saveT = setTimeout(save, 120); };
+function paintLocalSaveWarning() {
+  const main = $('#main');
+  if (!main) return;
+  const existing = $('#localSaveWarning');
+  if (!localSaveFailed) { existing?.remove(); return; }
+  if (existing) return;
+  main.insertAdjacentHTML('afterbegin', `<section id="localSaveWarning" class="card panel" aria-label="Device storage">
+    <p role="alert">Your changes could not be saved on this device. Keep this page open and download a Tracker backup before leaving.</p>
+    <div class="row"><button type="button" class="btn btn-primary btn-sm" data-action="local-save-retry">Retry save</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-action="tr-backup">Backup (JSON)</button></div></section>`);
+}
+const persist = (immediate = false) => {
+  const queued = typeof trackerCloud !== 'undefined' && trackerCloud.capture();
+  clearTimeout(saveT);
+  const save = () => {
+    saveT = undefined;
+    try {
+      localStorage.setItem(STORE, JSON.stringify(stateToPersist()));
+      localSaveFailed = false;
+    } catch {
+      localSaveFailed = true;
+    }
+    paintLocalSaveWarning();
+    if (typeof trackerCloud !== 'undefined') trackerCloud.paintStatus();
+    return !localSaveFailed;
+  };
+  if (immediate === true || queued) return save();
+  saveT = setTimeout(save, 120);
+};
 function freshState() {
   return v6Defaults({
     v: 6, trackerVersion: 1, started: false, guestName: '', theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
