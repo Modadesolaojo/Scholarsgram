@@ -75,22 +75,68 @@ Object.assign(ACTIONS, {
   'crop-save': () => { const data = cropExport(), fn = CROP.onDone; URL.revokeObjectURL(CROP.url); CROP = null; fn(data); }
 });
 
+/* ---------- production: photos come from the public "avatars" bucket ---------- */
+const avatarCloud = {
+  asked: {}, queue: new Set(), t: 0, owner: null, ttl: 10 * 60000,
+  url(path, v) { const c = hubCloud.client(); return c ? c.storage.from('avatars').getPublicUrl(path).data.publicUrl + '?v=' + (v || 0) : ''; },
+  /* Ask for a pseudonym's photo once (again after ten minutes). Nothing is requested for guests. */
+  want(name) {
+    if (!name || typeof name !== 'string' || !hubCloud.client() || !signedIn() || !(S.me || (typeof isAdmin === 'function' && isAdmin()))) return;
+    const me = AUTH_SERVICE.user?.id || null;
+    if (avatarCloud.owner !== me) { avatarCloud.owner = me; avatarCloud.asked = {}; avatarCloud.queue.clear(); S.photos = {}; S.myPhoto = ''; }
+    if (avatarCloud.asked[name] && Date.now() - avatarCloud.asked[name] < avatarCloud.ttl) return;
+    avatarCloud.asked[name] = Date.now(); avatarCloud.queue.add(name);
+    clearTimeout(avatarCloud.t); avatarCloud.t = setTimeout(avatarCloud.flush, 250);
+  },
+  async flush() {
+    const names = [...avatarCloud.queue].slice(0, 60); names.forEach(n => avatarCloud.queue.delete(n));
+    if (!names.length) return;
+    try {
+      const got = await hubCloud.rpc('avatars_for', { p_aliases: names }); let changed = false;
+      for (const n of names) {
+        const u = got[n] ? avatarCloud.url(got[n].path, got[n].v) : '';
+        if (n === S.me?.alias) { if ((S.myPhoto || '') !== u) { S.myPhoto = u; changed = true; } continue; }
+        if ((S.photos[n] || '') !== u) { if (u) S.photos[n] = u; else delete S.photos[n]; changed = true; }
+      }
+      if (changed) render();
+    } catch { names.forEach(n => delete avatarCloud.asked[n]); }   // asked again on the next draw
+    if (avatarCloud.queue.size) avatarCloud.t = setTimeout(avatarCloud.flush, 250);
+  },
+  forget(path) { const c = hubCloud.client(); if (c && path) c.storage.from('avatars').remove([path]).catch(() => { /* an orphan file is harmless; it has no link to anyone */ }); }
+};
+
 /* ---------- profile photo ---------- */
 const photoChangesToday = () => (S.photoLog || []).filter(t => now() - t < D).length;
 function pickPhoto() {
-  if (photoChangesToday() >= PHOTO.perDay) { toast(`You can change your photo ${PHOTO.perDay} times a day. Try again tomorrow.`, 'clock'); return; }
+  if (CONFIG.demo && photoChangesToday() >= PHOTO.perDay) { toast(`You can change your photo ${PHOTO.perDay} times a day. Try again tomorrow.`, 'clock'); return; }
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = PHOTO.types.join(','); inp.className = 'sr'; document.body.appendChild(inp);
   inp.addEventListener('change', () => { const f = inp.files[0]; inp.remove(); openCropper(f, { out: 256, title: 'Profile photo', round: true, onDone: setMyPhoto }); });
   inp.click();
 }
-function setMyPhoto(data) {
+async function setMyPhoto(data) {
+  if (!CONFIG.demo) {
+    const btn = $('[data-action="crop-save"]'); if (btn) { btn.disabled = true; btn.textContent = 'Uploading…'; }
+    try {
+      const blob = await (await fetch(data)).blob(), c = hubCloud.client(), ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
+      const path = await hubCloud.rpc('avatar_upload_path', { p_ext: ext });
+      const up = await c.storage.from('avatars').upload(path, blob, { contentType: blob.type, upsert: false });
+      if (up.error) throw up.error;
+      const r = await hubCloud.rpc('avatar_set', { p_path: path });
+      avatarCloud.forget(r.old);
+      S.myPhoto = avatarCloud.url(path, Date.now());
+      closeModal(); toast('Photo updated', 'check'); render();
+    } catch (e) { toast(hubMsg(e), 'alert'); if (btn) { btn.disabled = false; btn.innerHTML = I.check + 'Use photo'; } }
+    return;
+  }
   S.myPhoto = data; (S.photoLog = S.photoLog || []).push(now()); S.photoLog = S.photoLog.filter(t => now() - t < D); persist();   // production: upload to avatars bucket
   closeModal(); toast(`Photo updated · ${Math.round(data.length * .75 / 1024)} KB`, 'check'); render();
 }
 const photoButtons = () => `<div class="row" style="justify-content:center;margin-top:10px"><button type="button" class="btn btn-ghost btn-sm" data-action="photo-pick">${I.upload}${S.myPhoto ? 'Change photo' : 'Add photo'}</button>${S.myPhoto ? `<button type="button" class="btn btn-ghost btn-sm" data-action="photo-remove">${I.trash}Remove</button>` : ''}</div>`;
 Object.assign(ACTIONS, {
   'photo-pick': () => pickPhoto(),
-  'photo-remove': () => confirmModal({ title: 'Remove your photo?', body: 'Your initials will show instead.', ok: 'Remove', danger: true }, () => { S.myPhoto = ''; persist(); toast('Photo removed', 'trash'); render(); })
+  'photo-remove': () => confirmModal({ title: 'Remove your photo?', body: 'Your initials will show instead.', ok: 'Remove', danger: true }, async () => {
+    if (!CONFIG.demo) { try { avatarCloud.forget(await hubCloud.rpc('avatar_remove')); } catch (e) { return void toast(hubMsg(e), 'alert'); } }
+    S.myPhoto = ''; persist(); toast('Photo removed', 'trash'); render(); })
 });
 
 /* ---------- pseudonym rules ---------- */

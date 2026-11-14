@@ -163,6 +163,7 @@ const initials = s => { const caps = String(s).match(/[A-Z]/g); if (caps && caps
 const photoFor = name => {
   if (!S || !name) return '';
   if (S.myPhoto && (name === S.me?.alias || name === S.account?.name || name === S.account?.email)) return S.myPhoto;
+  if (!CONFIG.demo && typeof avatarCloud !== 'undefined') avatarCloud.want(name);   // production: photos arrive from the server in small batches
   return (S.photos && S.photos[name]) || '';
 };
 const avatar = (name, cls = '', anon = false) => {
