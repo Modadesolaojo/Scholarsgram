@@ -74,7 +74,7 @@ FORMS['sv-feedback'] = f => {
     if (!hubCloud.client()) return void toast(SHARED_UNAVAILABLE, 'lock');
     const b = f.querySelector('button[type=submit]'); if (b) b.disabled = true;
     hubCloud.rpc('feedback_send', { p_kind: f.kind.value, p_msg: msg, p_route: location.hash.slice(0, 200) }).then(() => {
-      S.support = { ...(S.support || {}), fbSent: now() }; UI.svPrefill = ''; persist(); toast('Thank you. Feedback sent.', 'heart'); supportModal(); },
+      S.support = { ...(S.support || {}), fbSent: now() }; UI.svPrefill = ''; persist(); toast('Thank you. Feedback sent.', 'heart'); supportModal(); celebrate('thanks'); },
       err => { if (b) b.disabled = false; toast(hubMsg(err), 'alert'); });
     return;
   }

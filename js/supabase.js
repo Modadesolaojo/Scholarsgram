@@ -89,8 +89,11 @@ async function authSubmit(form, operation) {
   const buttons = $$('button[type="submit"]', form);
   const disabledBefore = buttons.map(b => b.disabled);
   buttons.forEach(b => b.disabled = true);
+  const wait = document.createElement('div');   // the mascot keeps you company while the server answers; it sits after the buttons, never over the fields
+  wait.className = 'msc-inline'; wait.innerHTML = typeof loaderHTML === 'function' ? loaderHTML('Just a moment…', 36) : '';
+  if (wait.innerHTML) form.appendChild(wait);
   try { await operation(); }
-  finally { delete form.dataset.authBusy; buttons.forEach((b, i) => b.disabled = disabledBefore[i]); }
+  finally { wait.remove(); delete form.dataset.authBusy; buttons.forEach((b, i) => b.disabled = disabledBefore[i]); }
 }
 async function authSetDisplayName(name) {
   if (!authVerified()) throw new Error('Auth unavailable');

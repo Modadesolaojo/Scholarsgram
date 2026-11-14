@@ -7,7 +7,10 @@ const CHEERS = {
   offer:     { title: 'You got an offer!',       line: t => `${t}. All that work paid off.`, big: true },
   interview: { title: 'Interview invite!',       line: t => `${t}. You're closer than ever. Pipeline has prep steps ready.`, big: false },
   waitlisted:{ title: 'Waitlisted. Still in it!', line: t => `${t} wants to keep you in mind. Keep the door open and keep going.`, big: false },
-  passed:    { title: 'You did it!',             line: t => `${t}. Your advice now carries the Proven mark.`, big: true }
+  passed:    { title: 'You did it!',             line: t => `${t}. Your advice now carries the Proven mark.`, big: true },
+  first:     { title: 'Your first application!', line: t => `${t} is on your list. Every journey starts with one.`, big: false },
+  joined:    { title: 'Welcome to your cohort!', line: t => `${t}. Say hi, or just read along. Both count.`, big: false },
+  thanks:    { title: 'Thank you!',              line: () => 'Your feedback is on its way to us. We read every message.', big: false, mood: 'wave' }
 };
 const ENCOURAGE = ['One task today is enough. Small steps add up.', 'Rejections are data, not verdicts.', 'Ask for references early. It\'s the step that waits on other people.',
   'Someone one step ahead in your cohort has been exactly where you are.', 'Specific beats impressive. Give one number in every story.', 'You\'re doing better than you think.'];
@@ -42,12 +45,14 @@ Object.assign(ACTIONS, {
 let cheerT = null;
 function celebrate(kind, title) {
   const c = CHEERS[kind]; if (!c) return;
+  const ae = document.activeElement;   // never put an overlay over someone who is in the middle of typing something
+  if (ae && ae.matches?.('input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, [contenteditable="true"]') && String(ae.value ?? ae.textContent ?? '').trim()) { toast(c.title, 'sparkle'); return; }
   document.querySelector('.cheer')?.remove(); clearTimeout(cheerT);
   const el = document.createElement('div');
   el.className = `cheer ${c.big ? 'big' : ''} k-${kind}`; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
   const bits = reduceMotion ? '' : Array.from({ length: c.big ? 26 : 14 }, (_, i) => `<i style="--x:${(Math.random() * 2 - 1).toFixed(2)};--y:${(-.6 - Math.random()).toFixed(2)};--r:${Math.round(Math.random() * 720 - 360)}deg;--d:${(Math.random() * .25).toFixed(2)}s;--c:${['#3358FF', '#7C4DFF', '#F5B83D', '#0FA97A', '#F26A2E', '#E8365A'][i % 6]}"></i>`).join('');
   el.innerHTML = `<div class="cheer-card" data-action="cheer-close" role="button" tabindex="0" aria-label="Close celebration">
-    <div class="cheer-burst" aria-hidden="true">${bits}</div>${mascotSVG({ size: c.big ? 120 : 92, mood: 'celebrate', cls: 'cheer-msc' })}
+    <div class="cheer-burst" aria-hidden="true">${bits}</div>${mascotSVG({ size: c.big ? 120 : 92, mood: c.mood || 'celebrate', cls: 'cheer-msc' })}
     <div class="cheer-tx"><b>${c.title}</b><span>${esc(c.line(title))}</span></div></div>`;
   document.body.appendChild(el);
   cheerT = setTimeout(() => closeCheer(), c.big ? 3600 : 2800);

@@ -348,8 +348,9 @@ FORMS['tr-app'] = f => {
   if (!Number.isInteger(+d.cycleYear) || !Number.isInteger(attempt) || attempt < 1 || attempt > 10) { err.textContent = 'Choose a valid year and attempt.'; return; }
   const data = { cycleYear: +d.cycleYear, attempt, linkedId: ['scholarship','grant'].includes(d.category) ? d.linkedId || null : null, title, org: d.org.trim(), category: d.category, status: d.status, priority: clamp(+d.priority || 2, 1, 3), deadline: fromDateInput(d.deadline), location: d.location.trim(), url: d.url.trim(), notes: d.notes.trim() };
   const id = f.dataset.id;
-  const before = id && appById(id)?.status;
+  const before = id && appById(id)?.status, wasEmpty = !id && !S.apps.length;   // only the add form celebrates a first application, not imports
   const a = trApi.save(data, id || null);
+  if (wasEmpty && typeof celebrate === 'function') setTimeout(() => celebrate('first', a.title), 400);
   const changedStatus = id && before !== data.status;
 
   if (!id) {

@@ -208,7 +208,7 @@ function renderHub(r) {
     <div class="toolbar" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" aria-selected="${tab === k}" class="chip ${tab === k ? 'on' : ''}" data-action="hub-tab" data-t="${k}">${l}<span class="cnt">${counts[k]}</span></button>`).join('')}</div>
     <div class="filters"><label class="search-in">${I.search}<input type="search" data-input="hub-q" value="${esc(UI.hubQ || '')}" placeholder="Search the Hub" aria-label="Search the Hub"></label>
       <select class="sel" data-change="hub-sort" aria-label="Sort"><option value="closing" ${sort === 'closing' ? 'selected' : ''}>Closing soon</option><option value="newest" ${sort === 'newest' ? 'selected' : ''}>Newest</option></select></div>
-      ${tab === 'library' ? libraryView() : loadError ? emptyBox('alert', 'The Hub could not load. Check your connection and try again.') : tab === 'story' ? (L.length ? `<div class="story-grid">${L.map((it, i) => storyCard(it, i % 6)).join('')}</div><div class="story-cta">${mascotSVG({ size: 64, mood: 'happy' })}<div><b>Did ScholarsGram help you?</b><div class="sub">Share your story. It could be what gets someone else through.</div></div><a class="btn btn-primary btn-sm" href="#/hub/submit?type=story">${I.award}Share your story</a></div>` : emptyBox('award', 'No stories yet. Be the first to share one.<div style="margin-top:12px"><a class="btn btn-primary btn-sm" href="#/hub/submit?type=story">Share your story</a></div>', 'No stories yet'))
+      ${tab === 'library' ? libraryView() : loadError ? errorBox('The Hub could not load. Check your connection and try again.', 'retry-hub') : tab === 'story' ? (L.length ? `<div class="story-grid">${L.map((it, i) => storyCard(it, i % 6)).join('')}</div><div class="story-cta">${mascotSVG({ size: 64, mood: 'happy' })}<div><b>Did ScholarsGram help you?</b><div class="sub">Share your story. It could be what gets someone else through.</div></div><a class="btn btn-primary btn-sm" href="#/hub/submit?type=story">${I.award}Share your story</a></div>` : emptyBox('award', 'No stories yet. Be the first to share one.<div style="margin-top:12px"><a class="btn btn-primary btn-sm" href="#/hub/submit?type=story">Share your story</a></div>', 'No stories yet'))
         : L.length ? `<div class="hub-grid">${L.map(hcard).join('')}</div>` : emptyBox('search', 'Nothing matches. Try another tab or search.')}`;
     if (tab === 'story') initStoryMotion(m);
 }
@@ -229,7 +229,7 @@ function hcard(it) {
 }
 function renderHubItem(r) {
   const it = S.hubItems.find(x => x.id === r.id), m = $('#main');
-  if (!it && !CONFIG.demo && hubCloud.client() && (hubCloud.items.busy || !hubCloud.items.at)) { m.innerHTML = hubTabs(r) + emptyBox('ghost', 'Loading…'); return; }
+  if (!it && !CONFIG.demo && hubCloud.client() && (hubCloud.items.busy || !hubCloud.items.at)) { m.innerHTML = hubTabs(r) + pageLoader('Loading…'); return; }
   if (!it || it.status !== 'published') { m.innerHTML = hubTabs(r) + emptyBox('ghost', 'This item is not published or no longer available.<br><br><a href="#/hub">Back to the Hub</a>'); return; }
   if (it.type === 'story') { m.innerHTML = hubTabs(r) + storyDetail(it); return; }
   const k = HUB_KIND(it), o = it.opp && S.opps && opp(it.opp), track = S.apps.find(a => a.hubId === it.id);

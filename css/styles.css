@@ -1389,3 +1389,18 @@ mark.pii{background:var(--rose-soft);color:var(--rose);border-radius:4px;padding
 /* v6.2 — wordmark always visible next to the mascot */
 .brand-name{font-weight:700;font-size:17px;letter-spacing:-.02em;white-space:nowrap}
 @media (max-width:360px){.brand-name{font-size:15px}.brand{gap:6px;margin-right:0}}
+
+/* v6.3 — mascot loading, error and wait states */
+.msc-page{display:grid;place-items:center;text-align:center;min-height:240px;padding:24px 16px}
+.msc-page .msc-loader{padding:0}
+.msc-err{gap:10px;align-content:center}
+.msc-err p{margin:0 0 4px;max-width:34ch;color:var(--muted);font-size:14px;line-height:1.45}
+.msc-inline{display:flex;justify-content:center;margin-top:8px}
+.msc-inline .msc-loader{flex-direction:row;padding:4px 0;gap:10px}
+.msc-inline .msc-dots{display:none}
+.is-oops .msc-float{animation:mscSigh 3.2s ease-in-out infinite}
+.is-oops .msc-tear{animation:mscTear 2.4s ease-in infinite}
+.is-oops .msc-book{opacity:.9}
+@keyframes mscSigh{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(2px) rotate(-2deg)}}
+@keyframes mscTear{0%,35%{opacity:0;transform:translateY(-3px)}50%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){.is-oops .msc-float,.is-oops .msc-tear{animation:none}.is-oops .msc-tear{opacity:1}}
