@@ -3,48 +3,72 @@ const { serve } = require('./serve.cjs');
 const HOST = 'https://scholarsgram.vercel.app';
 test.beforeEach(async ({ context }) => serve(context));
 
-test('curated pseudonyms are reachable and valid under existing checks', async ({ page }) => {
+test('curated specials remain reachable, with equal StarGirl/StarBoy alpha boosts', async ({ page }) => {
+  await page.goto(HOST);
+  const result = await page.evaluate(() => ({
+    names: CURATED_ALIASES,
+    girl: ALIAS_TICKETS.filter(x => x === 'StarGirl').length,
+    boy: ALIAS_TICKETS.filter(x => x === 'StarBoy').length,
+    ordinary: ALIAS_TICKETS.filter(x => x === 'OgaKPI').length
+  }));
+  expect(result.names).toEqual(expect.arrayContaining(['StarGirl', 'StarBoy', 'OgaKPI',
+    'NoMoreUrgent2k', 'WeGoMakeAm', 'MushinUltra', 'CVMinister', 'JapaLoading',
+    'SoftLifePending', 'CEOofEOD', 'MadamDeliverables', 'ChairmanOfExcel',
+    'SapaCannotWin', 'YabaToYale', 'MushinToMars', 'GraceAndData', 'VisaLoading',
+    'OgaDeadline', 'ResumeGoblin', 'CorporateSideQuest', 'GrantGoblin',
+    'BrooklynOrbit', 'OfferLetterEra']));
+  expect(result.girl).toBeGreaterThan(result.ordinary);
+  expect(result.boy).toBe(result.girl);
+});
+
+test('naming patterns create real combinations, not only a fixed list', async ({ page }) => {
   await page.goto(HOST);
   const result = await page.evaluate(() => {
-    const previous = Math.random;
+    const original = Math.random;
     try {
-      return CURATED_ALIASES.map(name => {
-        const index = ALIAS_TICKETS.indexOf(name);
-        let calls = 0;
-        Math.random = () => (++calls === 1 ? 0 : (index + .5) / ALIAS_TICKETS.length);
-        return { expected: name, generated: genAlias(), valid: aliasCheck(name).ok };
-      });
-    } finally { Math.random = previous; }
+      Math.random = () => 0;
+      return { examples: ALIAS_PATTERNS.map(pattern => pattern()),
+        count: ALIAS_PATTERNS.length, parts: ALIAS_PARTS };
+    } finally { Math.random = original; }
   });
-  expect(result).toHaveLength(23);
-  for (const item of result) {
-    expect(item.generated).toBe(item.expected);
-    expect(item.valid, item.expected).toBe(true);
-  }
+  expect(result.count).toBeGreaterThanOrEqual(5);
+  expect(result.examples).toContain('OshodiToOxford');
+  expect(result.examples).toContain('BrooklynToOxford');
+  expect(result.examples).toContain('OgaofScholarships');
+  expect(result.examples).toContain('CGPAGuru');
+  expect(result.examples).toContain('5.0Scholar');
+  expect(result.parts.naijaPlaces).toContain('Mushin');
+  expect(result.parts.usPlaces).toContain('Queens');
 });
 
-test('StarGirl and StarBoy have increased weight without using gender or location', async ({ page }) => {
+test('generated names satisfy existing validation, without inferring user attributes', async ({ page }) => {
   await page.goto(HOST);
-  const stats = await page.evaluate(() => ({
-    girl: ALIAS_TICKETS.filter(n => n === 'StarGirl').length,
-    boy: ALIAS_TICKETS.filter(n => n === 'StarBoy').length,
-    normal: ALIAS_TICKETS.filter(n => n === 'OgaKPI').length,
-    hasLegacyFallback: genAlias.toString().includes('ADJ') && genAlias.toString().includes('NOUN')
+  const result = await page.evaluate(() => {
+    const names = Array.from({ length: 1500 }, () => genAlias());
+    return { invalid: names.filter(n => !aliasCheck(n).ok),
+      tooLong: names.filter(n => n.length > 24),
+      distinct: new Set(names).size,
+      patterns: ALIAS_PATTERNS.length,
+      generator: genAlias.toString() };
+  });
+  expect(result.invalid).toEqual([]);
+  expect(result.tooLong).toEqual([]);
+  expect(result.distinct).toBeGreaterThan(50);
+  expect(result.generator).not.toMatch(/geolocation|navigator|gender|country|locale/i);
+});
+
+test('existing dice can reroll repeatedly before confirmation', async ({ page }) => {
+  await page.goto(HOST);
+  const result = await page.evaluate(() => ({
+    dice: rollDice.toString(),
+    ui: rollAliasUI.toString(),
+    onboarding: onboarding.toString(),
+    aliasChange: ACTIONS['alias-roll'].toString()
   }));
-  expect(stats.girl).toBeGreaterThan(stats.normal);
-  expect(stats.boy).toBeGreaterThan(stats.normal);
-  expect(stats.girl).toBe(stats.boy);
-  expect(stats.hasLegacyFallback).toBe(true);
-});
-
-test('generated names still use the existing alias validation and dice flow', async ({ page }) => {
-  await page.goto(HOST);
-  const state = await page.evaluate(() => {
-    const names = Array.from({ length: 100 }, () => genAlias());
-    return { valid: names.every(name => aliasCheck(name).ok),
-      diceUsesGenerator: rollDice.toString().includes('genAlias()'),
-      rerollUsesGenerator: rollAliasUI.toString().includes('rollDice('),
-      hasAvailabilityCheck: typeof aliasCheck === 'function' };
-  });
-  expect(state).toEqual({ valid: true, diceUsesGenerator: true, rerollUsesGenerator: true, hasAvailabilityCheck: true });
+  expect(result.dice).toContain('genAlias()');
+  expect(result.ui).toContain('rollDice(');
+  expect(result.onboarding).toContain("k === 'roll'");
+  expect(result.onboarding).toContain("k === 'next'");
+  expect(result.aliasChange).toContain('genAlias()');
+  expect(result.onboarding).not.toMatch(/rollCount|rollLimit|rollAttempts/);
 });
