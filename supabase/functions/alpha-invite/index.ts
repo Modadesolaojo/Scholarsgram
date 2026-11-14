@@ -26,7 +26,7 @@ Deno.serve(async req => {
   try { payload = await req.json(); } catch { return json({ error: 'Invalid request' }, 400); }
   const first = typeof payload.first_name === 'string' ? payload.first_name.trim() : '';
   const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
-  if (!/^[\\p{L}][\\p{L} .'-]{0,59}$/u.test(first) || email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))
+  if (!/^[\p{L}][\p{L} .'-]{0,59}$/u.test(first) || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     return json({ error: 'Valid first name and email required' }, 400);
   // Supabase Auth sends the Invite user template through configured SMTP.
   const invite = await fetch(base + '/auth/v1/invite', {
