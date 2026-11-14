@@ -88,7 +88,12 @@ Object.defineProperty(CONFIG, 'demo', { value: DEMO_ENABLED, writable: false, co
 /* ---------- pseudonyms + avatars ---------- */
 const ADJ = ['Quiet', 'Bold', 'Curious', 'Midnight', 'Steady', 'Golden', 'Lucid', 'Brave', 'Gentle', 'Swift', 'Patient', 'Clever', 'Restless', 'Bright', 'Calm', 'Hidden', 'Wandering', 'Nimble', 'Stellar', 'Humble'];
 const NOUN = ['Baobab', 'Harmattan', 'Kestrel', 'Ibis', 'Savanna', 'Comet', 'Owl', 'Lantern', 'Cedar', 'Atlas', 'Nebula', 'Falcon', 'Delta', 'Pangolin', 'Quill', 'Sparrow', 'Meridian', 'Kola', 'Acacia', 'Heron'];
-const genAlias = () => pick(ADJ) + pick(NOUN) + (10 + Math.floor(Math.random() * 90));
+// Curated, location-neutral aliases: no gender or location is inferred from the visitor.
+// StarGirl and StarBoy have extra tickets for the initial alpha. Keep the
+// original combinatorial fallback so the pool remains useful as names are taken.
+const CURATED_ALIASES = ["StarGirl","StarBoy","OgaKPI","NoMoreUrgent2k","WeGoMakeAm","MushinUltra","CVMinister","JapaLoading","SoftLifePending","CEOofEOD","MadamDeliverables","ChairmanOfExcel","SapaCannotWin","YabaToYale","MushinToMars","GraceAndData","VisaLoading","OgaDeadline","ResumeGoblin","CorporateSideQuest","GrantGoblin","BrooklynOrbit","OfferLetterEra"];
+const ALIAS_TICKETS = [...CURATED_ALIASES, 'StarGirl', 'StarGirl', 'StarGirl', 'StarGirl', 'StarBoy', 'StarBoy', 'StarBoy', 'StarBoy'];
+const genAlias = () => Math.random() < .85 ? pick(ALIAS_TICKETS) : pick(ADJ) + pick(NOUN) + (10 + Math.floor(Math.random() * 90));
 const hue = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 const AV = ['#3358FF', '#7C4DFF', '#F26A2E', '#0FA97A', '#E8365A', '#0B93D9', '#D99A00', '#5B5FC7', '#C2410C', '#0E7490'];
 const initials = s => { const caps = String(s).match(/[A-Z]/g); if (caps && caps.length) return caps.slice(0, 2).join(''); return String(s).trim().split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '?'; };
