@@ -2,7 +2,7 @@
 // JWT verification must remain enabled. No service-role key is sent to the browser.
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*',
-    'access-control-allow-headers': 'authorization, apikey, content-type',
+    'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info',
     'access-control-allow-methods': 'POST, OPTIONS' }
 });
 Deno.serve(async req => {
