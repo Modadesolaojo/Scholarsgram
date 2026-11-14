@@ -755,7 +755,7 @@ const mentionTextHTML = body => {
 };
 const mentionMatch = ta => {
   const caret = ta.selectionStart, prefix = ta.value.slice(0, caret);
-  const match = /(?:^|\\s)@([A-Za-z0-9_.]{0,24})$/.exec(prefix);
+  const match = /(?:^|\s)@([A-Za-z0-9_.]{0,24})$/.exec(prefix);
   return match ? { query: match[1], start: caret - match[1].length - 1, end: caret } : null;
 };
 let mentionTarget = null;
