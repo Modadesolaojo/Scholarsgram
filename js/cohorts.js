@@ -260,7 +260,7 @@ const cohortReactions = {
     if (!target) return;
     const [on,count] = cohortReactions.confirmed(entry,target);
     const view = cohortReactions.view(entry.action,entry.id,entry.kind,on,count);
-    for (const button of $('.re[data-action="' + entry.action + '"]')) {
+    for (const button of $$('.re[data-action="' + entry.action + '"]')) {
       if (button.dataset.id !== entry.id || (button.dataset.k || 'helped') !== entry.kind) continue;
       if (animate) reactFX(button,view.on,view.count);
       else {
