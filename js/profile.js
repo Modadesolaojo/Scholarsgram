@@ -132,7 +132,9 @@ function aliasHistoryHTML(list) {
   if (!list || !list.length) return '';
   return `<div class="prev-names"><div class="mini-label">Previously known as</div>${list.slice().reverse().map(h => `<div class="pn"><b>${esc(h.alias)}</b><span class="faint">${new Date(h.from).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })} – ${new Date(h.to).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</span></div>`).join('')}</div>`;
 }
+let profileAliasSession = null;
 function changeAliasModal() {
+  profileAliasSession = newAliasSession();
   const next = nextAliasChange(), locked = next > now();
   modal(`<form class="modal narrow" data-form="alias-change" role="dialog" aria-modal="true" aria-labelledby="alT"><div class="m-head"><h3 id="alT">Change pseudonym</h3>${xBtn}</div>
     <div class="m-body" style="text-align:center"><div style="display:flex;justify-content:center" id="alAv">${avatar(S.me.alias, 'lg')}</div><div class="alias-big" id="alBig">${esc(S.me.alias)}</div>
@@ -152,8 +154,9 @@ FORMS['alias-change'] = f => {
 };
 Object.assign(ACTIONS, {
   'alias-open': () => changeAliasModal(),
-  'alias-roll': a => { let pickA; let tries = 0; do { pickA = genAlias(); } while (!aliasCheck(pickA).ok && ++tries < 20);
-    rollAliasUI(a, '#alBig', '#alAv', f => { const v = aliasCheck(f).ok ? f : pickA, inp = $('#alIn'); if (inp) { inp.value = v; INPUTS['alias-in'](inp); } }); }
+  'alias-roll': a => {
+    const session = profileAliasSession || (profileAliasSession = newAliasSession());
+    rollAliasUI(a, '#alBig', '#alAv', f => { const v = aliasCheck(f).ok ? f : genAlias(session), inp = $('#alIn'); if (inp) { inp.value = v; INPUTS['alias-in'](inp); } }, session); }
 });
 
 /* pseudonym history + reservation lives on the data layer */

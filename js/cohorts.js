@@ -768,8 +768,9 @@ function shareModal(postId) {
     <div class="m-foot"><button type="button" class="btn btn-ghost" data-action="share" data-id="${p.id}">${I.link}Copy link instead</button></div></div>`);
 }
 function onboarding() {
-    let alias = genAlias(), step = 1, t = 'all'; const picks = {};
-  for (let i = 0; i < 20 && !aliasCheck(alias).ok; i++) alias = genAlias();
+    const aliasSession = newAliasSession();
+    let alias = genAlias(aliasSession), step = 1, t = 'all'; const picks = {};
+  for (let i = 0; i < 20 && !aliasCheck(alias).ok; i++) alias = genAlias(aliasSession);
   S.apps.forEach(a => { if (a.cohortId && opp(a.cohortId) && isActive(a)) picks[a.cohortId] = trackerToStage(a.status); });
   const fromTracker = new Set(Object.keys(picks));
   const agreed = { adult: !!S.account?.adultConfirmed, rules: !!S.account?.guidelinesAt };
@@ -803,7 +804,7 @@ function onboarding() {
   draw();
   const root = $('#modalRoot');
   root.onclick = e => { const b = e.target.closest('[data-ob]'); if (!b) return; const k = b.dataset.ob;
-        if (k === 'roll') rollAliasUI(b, '#obAlias', '#obAv', f => { if (!aliasCheck(f).ok) f = genAlias(); alias = f; const inp = $('#obAliasIn'); inp.value = f; INPUTS['alias-in'](inp); });
+        if (k === 'roll') rollAliasUI(b, '#obAlias', '#obAv', f => { if (!aliasCheck(f).ok) f = genAlias(aliasSession); alias = f; const inp = $('#obAliasIn'); inp.value = f; INPUTS['alias-in'](inp); }, aliasSession);
     else if (k === 'next') { const chk = aliasCheck($('#obAliasIn').value); if (!chk.ok) { $('#obAliasMsg').innerHTML = aliasMsgHTML(chk); $('#obAliasIn').focus(); return; } alias = $('#obAliasIn').value.trim();
       agreed.adult = $('#obAdult').checked; agreed.rules = $('#obRules').checked;
       if (!agreed.adult || !agreed.rules) { $('#obErr').textContent = !agreed.adult ? 'Cohorts is only for people aged 18 and over.' : 'Please agree to the Community Guidelines to continue.'; return; }
