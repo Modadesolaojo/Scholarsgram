@@ -779,12 +779,16 @@ function updateMentionPicker(ta) {
 }
 document.addEventListener('input', e => { if (e.target.matches?.('form[data-form="post"] textarea,form[data-form="comment"] textarea,form[data-form="reply"] textarea')) updateMentionPicker(e.target); });
 document.addEventListener('keydown', e => {
-  if (!mentionTarget || e.target !== mentionTarget.ta) return;
-  if (e.key === 'Escape') closeMentionPicker();
-  if (e.key === 'Enter' && document.querySelector('#cohortMentionPicker')) {
-    e.preventDefault(); document.querySelector('#cohortMentionPicker [data-mention-name]')?.click();
+  if (!mentionTarget || e.target !== mentionTarget.ta || !document.querySelector('#cohortMentionPicker')) return;
+  if (e.key === 'Escape') {
+    // Dismiss suggestions first; do not let the modal's Escape handler close the draft.
+    e.preventDefault(); e.stopImmediatePropagation();
+    closeMentionPicker();
+  } else if (e.key === 'Enter') {
+    e.preventDefault(); e.stopImmediatePropagation();
+    document.querySelector('#cohortMentionPicker [data-mention-name]')?.click();
   }
-});
+}, true);
 document.addEventListener('click', e => {
   const option = e.target.closest?.('[data-mention-name]');
   if (option && mentionTarget) {
