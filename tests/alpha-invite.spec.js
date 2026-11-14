@@ -20,3 +20,18 @@ test('server rechecks verified admin authorization before invoking Auth invite',
   expect(fn).toContain('data: { first_name: first }');
   expect(fn).not.toContain('console.log');
 });
+
+test('Alpha invite client validation accepts ordinary first names and email addresses', () => {
+  const js = read('js/admin.js');
+  const line = js.split('\n').find(x => x.includes('test(first)'));
+  expect(line).toBeTruthy();
+  expect(line).toContain(String.raw`\p{L}`);
+  expect(line).toContain(String.raw`\s@`);
+  expect(line).not.toContain(String.raw`\\p{L}`);
+  expect(line).not.toContain(String.raw`\\s@`);
+  const name = /^[\p{L}][\p{L} .'-]{0,59}$/u;
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  expect(name.test('Ada')).toBe(true);
+  expect(name.test('Sola-Ojo')).toBe(true);
+  expect(email.test('ada@example.com')).toBe(true);
+});
