@@ -122,16 +122,39 @@ const ALIAS_PATTERNS = [
   () => pick(ALIAS_PARTS.naijaPlaces) + pick(['Ultra', 'Prime', 'Oracle', 'Nomad']),
   () => pick(ALIAS_PARTS.usPlaces) + pick(['Orbit', 'SideQuest', 'Prime', 'Dreamer'])
 ];
-const genAlias = () => {
-  // Try fresh mixes first; the existing aliasCheck/uniqueness checks remain in callers.
-  for (let i = 0; i < 24; i++) {
+// A picker keeps only ephemeral history. No roll count or displayed alias is persisted.
+const newAliasSession = () => ({ rolls: 0, seen: new Set() });
+const aliasSessionChance = session => session.rolls < 4 ? .09 : session.rolls < 8 ? .04 : .01;
+const genAlias = (session = null) => {
+  // StarGirl and StarBoy are favoured early, then fade as someone explores.
+  // Other curated specials remain in the ordinary pool at all stages.
+  for (let i = 0; i < 80; i++) {
     const n = Math.random();
-    const name = n < .2 ? pick(ALIAS_TICKETS)
-      : n < .94 ? pick(ALIAS_PATTERNS)()
-      : pick(ADJ) + pick(NOUN) + (10 + Math.floor(Math.random() * 90));
-    if (name.length >= 3 && name.length <= 24 && /^[A-Za-z0-9_.]+$/.test(name)) return name;
+    let name;
+    if (n < (session ? aliasSessionChance(session) : .09)) {
+      name = pick(['StarGirl', 'StarBoy']);
+    } else if (n < .27) {
+      name = pick(CURATED_ALIASES.filter(x => x !== 'StarGirl' && x !== 'StarBoy'));
+    } else if (n < .95) {
+      name = pick(ALIAS_PATTERNS)();
+    } else {
+      name = pick(ADJ) + pick(NOUN) + (10 + Math.floor(Math.random() * 90));
+    }
+    if (name.length < 3 || name.length > 24 || !/^[A-Za-z0-9_.]+$/.test(name)) continue;
+    if (session && session.seen.has(name.toLowerCase())) continue;
+    if (session && typeof aliasCheck === 'function' && !aliasCheck(name).ok) continue;
+    if (session) session.seen.add(name.toLowerCase());
+    return name;
   }
-  return pick(ALIAS_TICKETS);
+  // A fresh legacy combination avoids exhausting the finite curated pool.
+  for (let i = 0; i < 100; i++) {
+    const name = pick(ADJ) + pick(NOUN) + (10 + Math.floor(Math.random() * 90));
+    if (session?.seen.has(name.toLowerCase())) continue;
+    if (session && typeof aliasCheck === 'function' && !aliasCheck(name).ok) continue;
+    if (session) session.seen.add(name.toLowerCase());
+    return name;
+  }
+  return pick(ADJ) + pick(NOUN) + (10 + Math.floor(Math.random() * 90));
 };
 const hue = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 const AV = ['#3358FF', '#7C4DFF', '#F26A2E', '#0FA97A', '#E8365A', '#0B93D9', '#D99A00', '#5B5FC7', '#C2410C', '#0E7490'];
@@ -247,13 +270,14 @@ const PIPS = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7,
 const diceHTML = (size = 20) => `<span class="dice-scene" style="--s:${size}px" aria-hidden="true"><span class="dice">${[1, 2, 3, 4, 5, 6].map(f =>
   `<span class="face f${f}">${PIPS[f].map(p => `<i style="grid-area:${Math.ceil(p / 3)}/${(p - 1) % 3 + 1}"></i>`).join('')}</span>`).join('')}</span></span>`;
 const FACE_ROT = { 1: [0, 0], 2: [0, -90], 3: [-90, 0], 4: [90, 0], 5: [0, 90], 6: [0, 180] };
-function rollDice(btn, { onTick, onDone }) {
+function rollDice(btn, { onTick, onDone, session = null }) {
   if (btn.dataset.rolling) return;
   const d = btn.querySelector('.dice'), [fx, fy] = FACE_ROT[1 + Math.floor(Math.random() * 6)];
   const nx = Math.ceil((+d.dataset.rx || 0) / 360) * 360 + 720 + fx, ny = Math.ceil((+d.dataset.ry || 0) / 360) * 360 + 1080 + fy;
   d.dataset.rx = nx; d.dataset.ry = ny;
   d.style.transform = `rotateX(${nx}deg) rotateY(${ny}deg)`;
-  const final = genAlias();                       // production: POST /api/community/alias/suggest
+  if (session) session.rolls++;
+  const final = genAlias(session);
   if (reduceMotion) { onDone(final); return; }
   btn.dataset.rolling = '1'; btn.classList.add('rolling');
   const t0 = performance.now();
@@ -264,9 +288,10 @@ function rollDice(btn, { onTick, onDone }) {
   };
   tick();
 }
-function rollAliasUI(btn, aliasSel, avSel, done) {
+function rollAliasUI(btn, aliasSel, avSel, done, session = null) {
   const A = $(aliasSel), V = $(avSel);
   rollDice(btn, {
+    session,
     onTick: x => { A.textContent = x; A.classList.add('scramble'); V.innerHTML = avatar(x, 'lg'); },
     onDone: f => { A.textContent = f; V.innerHTML = avatar(f, 'lg'); A.classList.remove('scramble', 'settle'); void A.offsetWidth; A.classList.add('settle'); done(f); }
   });
