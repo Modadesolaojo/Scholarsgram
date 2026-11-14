@@ -66,8 +66,10 @@ test('edit and status failures preserve the latest in-memory state and the prior
   await expect(warning(page)).toBeVisible();
   await expect(page.getByText('Status: Offer',{exact:true})).toHaveCount(0);
   expect(await stored(page)).toMatchObject([{title:'Original application'}]);
-  await page.evaluate(() => {window.blockTrackerStorage = false;});
-  await warning(page).getByRole('button',{name:'Retry save'}).click();
+  await warning(page).getByRole('button',{name:'Retry save'}).evaluate(button => {
+    window.blockTrackerStorage = false;
+    button.click();
+  });
   expect(await stored(page)).toMatchObject([{title:'Edited application',status:'offer'}]);
 });
 
