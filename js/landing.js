@@ -49,12 +49,12 @@ function landingHTML(step) {
       ${step === 'ask' ? '' : `<button type="button" class="btn btn-primary btn-sm" data-action="land-start">${startLabel}</button>`}</nav>
     <section class="ld-hero">
       ${hero}
-      <div class="ld-stage" id="ldStage" aria-hidden="true">
-                <div class="goo" id="ldGoo"></div><div id="ldSpec"></div>
-        <div class="ld-msc">${mascotSVG({ size: 120, mood: step === 'ask' ? 'happy' : 'wave' })}</div>
-        <div class="gcard gc1 c-brand"><div class="k">${I.tracker}Tracker</div><div class="t">${CONFIG.demo ? 'MSc Sustainable Energy' : 'Your applications'}</div><div class="bar c-brand"><i style="width:${CONFIG.demo ? 72 : 0}%;background:var(--c)"></i></div><div class="r"><span>${CONFIG.demo ? 'Pipeline 72%' : 'Ready when you are'}</span><span class="due soon">${CONFIG.demo ? '5 days left' : ''}</span></div></div>
-        <div class="gcard gc2 c-rose"><div class="k">${I.live}Hub${CONFIG.demo ? ' · live' : ''}</div><div class="t">${CONFIG.demo ? 'Essay clinic: leadership prompts' : 'Reviewed opportunities'}</div><div class="r"><span class="live-pill">${CONFIG.demo ? 'Live now' : 'Opening soon'}</span><span>${CONFIG.demo ? '142 joined' : ''}</span></div></div>
-        <div class="gcard gc3 c-violet"><div class="k">${I.cohorts}Cohorts</div><div class="t">${CONFIG.demo ? '"Pick one decision, give a number."' : 'Apply alongside others'}</div><div class="r"><span class="stage s3">${CONFIG.demo ? 'Interview' : 'Opening soon'}</span><span class="ahead">${CONFIG.demo ? '1 step ahead' : ''}</span></div></div>
+      <div class="ld-stage" id="ldStage">
+                <div class="goo" id="ldGoo" aria-hidden="true"></div><div id="ldSpec" aria-hidden="true"></div>
+        <div class="ld-msc" aria-hidden="true">${mascotSVG({ size: 120, mood: step === 'ask' ? 'happy' : 'wave' })}</div>
+        <button type="button" class="gcard gc1 c-brand" data-action="land-feature" data-feature="tracker" aria-label="Open Tracker"><span class="k">${I.tracker}Tracker</span><span class="t">${CONFIG.demo ? 'MSc Sustainable Energy' : 'Your applications'}</span><span class="bar c-brand"><i style="width:${CONFIG.demo ? 72 : 0}%;background:var(--c)"></i></span><span class="r"><span>${CONFIG.demo ? 'Pipeline 72%' : 'Ready when you are'}</span><span class="due soon">${CONFIG.demo ? '5 days left' : ''}</span></span></button>
+        <button type="button" class="gcard gc2 c-rose" data-action="land-feature" data-feature="hub" aria-label="Open Hub"><span class="k">${I.live}Hub${CONFIG.demo ? ' · live' : ''}</span><span class="t">${CONFIG.demo ? 'Essay clinic: leadership prompts' : 'Reviewed opportunities'}</span><span class="r"><span class="live-pill">Live now</span><span>${CONFIG.demo ? '142 joined' : ''}</span></span></button>
+        <button type="button" class="gcard gc3 c-violet" data-action="land-feature" data-feature="cohorts" aria-label="Open Cohorts"><span class="k">${I.cohorts}Cohorts</span><span class="t">${CONFIG.demo ? '"Pick one decision, give a number."' : 'Apply alongside others'}</span><span class="r"><span class="stage s3">Live now</span><span class="ahead">${CONFIG.demo ? '1 step ahead' : ''}</span></span></button>
       </div>
     </section>
     ${step === 'ask' ? '' : `
@@ -198,6 +198,14 @@ Object.assign(ACTIONS, {
   'land-start': () => { if (hasCurrentConsent()) enterGuestWorkspace(); else showLanding('ask'); },
   'land-go': () => finishLanding($('#ldName')?.value || '', !!$('#ldSample')?.checked),
   'land-skip': () => finishLanding(S.guestName || '', !!$('#ldSample')?.checked),
+  'land-feature': button => {
+    const feature = button.dataset.feature;
+    if (feature === 'tracker') return ACTIONS['land-start']();
+    if (feature !== 'hub' && feature !== 'cohorts') return;
+    const destination = '#/' + feature;
+    if (signedIn()) nav(destination);
+    else openAccount('login', destination);
+  },
   'land-signin': () => openAccount('login')
 });
 
