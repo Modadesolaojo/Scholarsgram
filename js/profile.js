@@ -126,12 +126,12 @@ let aliasT;
 INPUTS['alias-in'] = el => { clearTimeout(aliasT); aliasT = setTimeout(() => { const r = aliasCheck(el.value), box = $(el.dataset.msg);
   if (box) box.innerHTML = el.value.trim() ? aliasMsgHTML(r) : ''; const big = $(el.dataset.big), av = $(el.dataset.av);
   if (r.ok && big) { big.textContent = el.value.trim(); if (av) av.innerHTML = avatar(el.value.trim(), 'lg'); } }, 180); };
-const aliasChangesUsed = () => S.me?.aliasCooldownUntil && S.me.aliasCooldownUntil <= now() ? 0 : Math.min(ALIAS.changeLimit, S.me?.aliasChangeCount || 0);
 const nextAliasChange = () => S.me?.aliasCooldownUntil > now() ? S.me.aliasCooldownUntil : 0;
 function aliasHistoryHTML(list) {
   if (!list || !list.length) return '';
   return `<div class="prev-names"><div class="mini-label">Previously known as</div>${list.slice().reverse().map(h => `<div class="pn"><b>${esc(h.alias)}</b><span class="faint">${new Date(h.from).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })} – ${new Date(h.to).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</span></div>`).join('')}</div>`;
 }
+let profileAliasSession = null;
 function changeAliasModal() {
   const next = nextAliasChange(), locked = next > now(), remaining = Math.max(0, ALIAS.changeLimit - aliasChangesUsed());
   modal(`<form class="modal narrow" data-form="alias-change" role="dialog" aria-modal="true" aria-labelledby="alT"><div class="m-head"><h3 id="alT">Change pseudonym</h3>${xBtn}</div>
@@ -153,8 +153,9 @@ FORMS['alias-change'] = f => {
 };
 Object.assign(ACTIONS, {
   'alias-open': () => changeAliasModal(),
-  'alias-roll': a => { let pickA; let tries = 0; do { pickA = genAlias(); } while (!aliasCheck(pickA).ok && ++tries < 20);
-    rollAliasUI(a, '#alBig', '#alAv', f => { const v = aliasCheck(f).ok ? f : pickA, inp = $('#alIn'); if (inp) { inp.value = v; INPUTS['alias-in'](inp); } }); }
+  'alias-roll': a => {
+    const session = profileAliasSession || (profileAliasSession = newAliasSession());
+    rollAliasUI(a, '#alBig', '#alAv', f => { const v = aliasCheck(f).ok ? f : genAlias(session), inp = $('#alIn'); if (inp) { inp.value = v; INPUTS['alias-in'](inp); } }, session); }
 });
 
 /* pseudonym history + reservation lives on the data layer */
