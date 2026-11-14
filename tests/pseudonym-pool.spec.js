@@ -72,3 +72,38 @@ test('existing dice can reroll repeatedly before confirmation', async ({ page })
   expect(result.aliasChange).toContain('genAlias()');
   expect(result.onboarding).not.toMatch(/rollCount|rollLimit|rollAttempts/);
 });
+
+test('special-name odds decay and shown names are not repeated within one picker', async ({ page }) => {
+  await page.goto(HOST);
+  const result = await page.evaluate(() => {
+    const session = newAliasSession();
+    const odds = [aliasSessionChance(session)];
+    session.rolls = 4; odds.push(aliasSessionChance(session));
+    session.rolls = 8; odds.push(aliasSessionChance(session));
+    session.rolls = 0;
+    const names = Array.from({ length: 120 }, () => { session.rolls++; return genAlias(session); });
+    return { odds, unique: new Set(names.map(n => n.toLowerCase())).size,
+      valid: names.every(n => aliasCheck(n).ok) };
+  });
+  expect(result.odds).toEqual([.09, .04, .01]);
+  expect(result.unique).toBe(120);
+  expect(result.valid).toBe(true);
+});
+
+test('locally known unavailable aliases are skipped without changing confirmation', async ({ page }) => {
+  await page.goto(HOST);
+  const result = await page.evaluate(() => {
+    const session = newAliasSession();
+    const original = Math.random;
+    const unavailable = 'StarGirl';
+    session.rolls = 0;
+    session.seen.add(unavailable.toLowerCase());
+    try {
+      Math.random = () => 0;
+      const chosen = genAlias(session);
+      return { chosen, seen: session.seen.has(chosen.toLowerCase()), excluded: chosen !== unavailable };
+    } finally { Math.random = original; }
+  });
+  expect(result.excluded).toBe(true);
+  expect(result.seen).toBe(true);
+});
