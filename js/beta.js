@@ -84,7 +84,16 @@ Object.assign(ACTIONS, {
   'beta-join': async () => { if (!$('#betaOk')?.checked) { $('#betaErr').textContent = 'Tick the box to confirm you understand beta features may change.'; return; }
     if (!CONFIG.demo) { try { await hubCloud.rpc('beta_join'); AUTH_SERVICE.profile = await authLoadProfile(AUTH_SERVICE.user); authMirrorProfile(); } catch (e) { $('#betaErr').textContent = hubMsg(e); return; } }
     else { S.account.betaAt = now(); persist(); }
-    toast('Welcome to the beta', 'sparkle'); drawAccount(); render(); },
+    toast('Welcome to the beta', 'sparkle'); drawAccount(); render();
+    // A failed welcome email never reverses beta membership. Retry is safe: the
+    // backend delivery ledger prevents a second email after successful delivery.
+    if (!CONFIG.demo && hubCloud.client()?.functions) {
+      try {
+        const { error } = await hubCloud.client().functions.invoke('beta-welcome', { body: {} });
+        if (error) toast('Beta joined. Welcome email could not be sent yet.', 'alert');
+      } catch { toast('Beta joined. Welcome email could not be sent yet.', 'alert'); }
+    }
+  },
   'beta-leave': () => confirmModal({ title: 'Leave the beta?', body: 'Beta features will be hidden. Your Library submissions and permissions stay as they are.', ok: 'Leave beta' }, async () => {
     if (!CONFIG.demo) { try { await hubCloud.rpc('beta_leave'); AUTH_SERVICE.profile = await authLoadProfile(AUTH_SERVICE.user); authMirrorProfile(); } catch (e) { return toast(hubMsg(e), 'alert'); } }
     else { S.account.betaAt = null; persist(); }
