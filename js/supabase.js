@@ -25,12 +25,13 @@ function authResumeRecovery() {
     if (!AUTH_SERVICE.recovery) authRecoveryUI();
   } catch { AUTH_SERVICE.recovery = false; }
 }
-const authProfileColumns = 'display_name,role,adult_confirmed_at,guidelines_accepted_at,eligible_at,terms_version,consented_at';
+const authProfileColumns = 'display_name,role,adult_confirmed_at,guidelines_accepted_at,eligible_at,terms_version,consented_at,beta_opt_in_at';
 function authMirrorProfile() {
   if (!AUTH_SERVICE.user || !AUTH_SERVICE.profile) { S.account = null; return; }
   const p = AUTH_SERVICE.profile;
   S.account = { name: p.display_name || '', role: p.role,
-    eligible: !!p.eligible_at, adultConfirmed: !!p.adult_confirmed_at };
+    eligible: !!p.eligible_at, adultConfirmed: !!p.adult_confirmed_at,
+    betaAt: p.beta_opt_in_at ? Date.parse(p.beta_opt_in_at) : null };
 }
 function authAccountView() {
   const u = AUTH_SERVICE.user;

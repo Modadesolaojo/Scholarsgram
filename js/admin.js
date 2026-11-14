@@ -92,18 +92,20 @@ function trackingSection(limit) {
 }
 /* ---------- production: every number comes from an admin_* function that checks is_admin() on the server ---------- */
 const ADM_LIVE_KEYS = new Set(['adm-refresh', 'adm-win', 'adm-modtab', 'adm-rep', 'adm-tcat', 'adm-tsort', 'adm-tsmall', 'adm-tq', 'adm-tcsv', 'adm-tohub', 'adm-cohort-delete', 'adm-cohort-del',
-  'fb-f', 'fb-status', 'fb-csv', 'fb-q', 'sv-feedback']);   // feedback: the Support form and the admin Feedback tab
+  'fb-f', 'fb-status', 'fb-csv', 'fb-q', 'sv-feedback',
+  'beta-join', 'beta-leave', 'flag-toggle']);   // beta: members join/leave, admins switch features   // feedback: the Support form and the admin Feedback tab
 const admCloud = {
-  d: null, tracking: null, cohorts: null, loaded: {}, at: {}, busy: {}, failed: {}, err: '',
-  needs: { overview: ['overview', 'feedback'], tracker: ['overview'], users: ['overview'], tracking: ['tracking'], cohorts: ['overview', 'cohorts'], moderation: ['reports', 'audit', 'cohorts'], feedback: ['feedback'] },
+  d: null, tracking: null, cohorts: null, beta: null, loaded: {}, at: {}, busy: {}, failed: {}, err: '',
+  needs: { overview: ['overview', 'feedback'], tracker: ['overview'], users: ['overview'], tracking: ['tracking'], cohorts: ['overview', 'cohorts'], moderation: ['reports', 'audit', 'cohorts'], feedback: ['feedback'], beta: ['beta'] },
   ready: tab => (admCloud.needs[tab] || []).every(k => admCloud.loaded[k]),
-  reset() { Object.assign(admCloud, { d: null, tracking: null, cohorts: null, loaded: {}, at: {}, busy: {}, failed: {}, err: '' }); },
+  reset() { Object.assign(admCloud, { d: null, tracking: null, cohorts: null, beta: null, loaded: {}, at: {}, busy: {}, failed: {}, err: '' }); },
   async fetch(k) {
     const rpc = (n, a) => hubCloud.rpc(n, a);
     if (k === 'overview') { const d = await rpc('admin_overview'); d.byCat = Object.fromEntries(Object.keys(CATS).map(c => [c, d.byCat[c] || 0])); d.byStatus = Object.fromEntries(STATUSES.map(([x]) => [x, d.byStatus[x] || 0])); admCloud.d = d; }
     else if (k === 'tracking') admCloud.tracking = await rpc('admin_tracking');
     else if (k === 'cohorts') admCloud.cohorts = (await rpc('admin_cohorts')).map(c => ({ ...cohortCloud.oppFrom(c), posts: c.posts, fromHub: c.fromHub, members: c.members }));
     else if (k === 'reports') { const [o, c] = await Promise.all([rpc('admin_reports', { p_open: true }), rpc('admin_reports', { p_open: false })]); S.reports = [...o, ...c]; }
+    else if (k === 'beta') { const b = await rpc('admin_beta_overview'); S.flags = { library: true, ...b.flags }; admCloud.beta = b; }
     else if (k === 'feedback') S.feedback = await rpc('feedback_list', { p_limit: 1000 });
     else if (k === 'audit') S.audit = await rpc('admin_audit_list', { p_limit: 100 });
   },
@@ -147,7 +149,6 @@ function renderAdmin(r) {
   const win = UI.admWin || 7;
   let html = '';
   if (!CONFIG.demo) {
-    if (['beta'].includes(tab)) { m.innerHTML = mt + head(ADMIN_TABS.find(t => t[0] === tab)[1], 'Not connected yet.') + `<section class="card"><p class="sub" style="margin:0">This section is not connected yet.</p></section>`; return; }
     hubCloud.loadQueue();
     if (tab !== 'hub') {
       admCloud.load(tab);
@@ -333,11 +334,16 @@ ACTIONS['fb-csv'] = () => { const q = v => `"${String(v ?? '').replace(/"/g, '""
    v6 · Admin Beta & Library tab
    ===================================================================== */
 function betaAdmin() {
-  const pend = S.library.filter(x => x.status === 'pending'), corpus = S.library.filter(x => x.status === 'approved' && x.trainAI);
   return `<section class="card chart-card"><h3>Beta features</h3><p class="sub">Turning a feature off hides it for everyone, including beta members.</p>
       ${Object.entries(BETA_FEATURES).map(([k, f]) => `<div class="set-row"><div><div class="lb">${esc(f.label)} <span class="beta-tag">Beta</span></div><div class="ds">${esc(f.blurb)}</div></div>
-        <button type="button" class="switch" role="switch" aria-checked="${betaOn(k)}" aria-label="${esc(f.label)}" data-action="flag-toggle" data-k="${k}"></button></div>`).join('')}</section>
-    <section class="card chart-card"><div class="panel-head"><h3>Library review</h3><span class="sub">${pend.length} pending</span></div>
+        <button type="button" class="switch" role="switch" aria-checked="${betaOn(k)}" aria-label="${esc(f.label)}" data-action="flag-toggle" data-k="${k}"></button></div>`).join('')}
+      ${CONFIG.demo ? '' : `<p class="sub" style="margin:12px 0 0">${kfmt(admCloud.beta?.members || 0)} member${(admCloud.beta?.members || 0) === 1 ? '' : 's'} in the beta programme.</p>`}</section>
+    ${CONFIG.demo ? '' : '<section class="card chart-card"><h3>Library review</h3><p class="sub" style="margin:0">Library review and the training-set export are connected in the next update.</p></section>'}
+    ${CONFIG.demo ? libraryAdmin() : ''}`;
+}
+function libraryAdmin() {
+  const pend = S.library.filter(x => x.status === 'pending'), corpus = S.library.filter(x => x.status === 'approved' && x.trainAI);
+  return `<section class="card chart-card"><div class="panel-head"><h3>Library review</h3><span class="sub">${pend.length} pending</span></div>
       ${pend.length ? pend.map(x => { const pv = piiPreview(x.text); return `<div class="q-item" style="padding:16px 0">
         <div class="row"><span class="tag c-brand">${esc(x.type)}</span>${outcomeTag(x.outcome)}${catTag(x.category)}<span class="sub">${esc(x.year)}${x.interview ? ' · interview' : ''}</span><span class="spacer"></span><span class="who">${ago(x.createdAt)}</span></div>
         <div class="t" style="margin-top:8px">${esc(x.application)}</div>
@@ -355,7 +361,8 @@ function betaAdmin() {
       ${hbars(LIB_OUTCOMES.map(([k, l, c]) => [l, corpus.filter(x => x.outcome === k).length, c]).filter(r => r[1]), 110)}</section>`;
 }
 Object.assign(ACTIONS, {
-  'flag-toggle': a => { const k = a.dataset.k; S.flags[k] = !betaOn(k); persist(); audit(S.flags[k] ? 'Enabled beta feature' : 'Disabled beta feature', BETA_FEATURES[k].label); toast(`${BETA_FEATURES[k].label} ${S.flags[k] ? 'on' : 'off'}`, 'sparkle'); render(); },
+  'flag-toggle': a => { const k = a.dataset.k;
+    if (!CONFIG.demo) return void admCloud.act(() => hubCloud.rpc('admin_flag_set', { p_key: k, p_enabled: !betaOn(k) }).then(() => toast(`${BETA_FEATURES[k].label} ${betaOn(k) ? 'off' : 'on'}`, 'sparkle')), ['beta']); S.flags[k] = !betaOn(k); persist(); audit(S.flags[k] ? 'Enabled beta feature' : 'Disabled beta feature', BETA_FEATURES[k].label); toast(`${BETA_FEATURES[k].label} ${S.flags[k] ? 'on' : 'off'}`, 'sparkle'); render(); },
   'adm-lib-redact': a => { const t = $('#libt-' + a.dataset.id); t.value = redactAll(t.value); toast('Redacted in the review copy', 'eyeOff'); },
   'adm-lib': a => { const x = S.library.find(d => d.id === a.dataset.id), to = a.dataset.to, note = ($('#libn-' + x.id)?.value || '').trim();
     if (to !== 'approved' && note.length < 5) { toast('Add a short note for the contributor', 'alert'); $('#libn-' + x.id)?.focus(); return; }

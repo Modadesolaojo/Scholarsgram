@@ -15,7 +15,18 @@ const LIB_TYPES = ['CV', 'Essay', 'SOP', 'Cover letter'];
 const LIB_OUTCOMES = [['accepted', 'Accepted', 'c-mint'], ['offer', 'Offer', 'c-mint'], ['shortlisted', 'Shortlisted', 'c-gold'], ['rejected', 'Rejected', 'c-rose']];
 const LIB_MAX = 5 * 1024 * 1024;
 const inBeta = () => !!S.account?.betaAt;
-const betaOn = f => S.flags?.[f] !== false;
+const betaOn = f => { if (!CONFIG.demo) betaCloud.loadFlags(); return S.flags?.[f] !== false; };
+/* production: the on/off switches live in Supabase (flags_get is readable by everyone, keys only) */
+const betaCloud = {
+  at: 0, busy: false,
+  async loadFlags(force) {
+    if (!hubCloud.client() || betaCloud.busy || (!force && Date.now() - betaCloud.at < 60000)) return;
+    betaCloud.busy = true; betaCloud.at = Date.now();
+    try { const f = await hubCloud.rpc('flags_get'); const before = JSON.stringify(S.flags); S.flags = { library: true, ...f }; if (before !== JSON.stringify(S.flags)) render(); }
+    catch { /* keep the last known switches; retried in a minute */ }
+    betaCloud.busy = false;
+  }
+};
 const betaTag = f => `<span class="beta-tag">Beta</span><button type="button" class="link-btn beta-fb" data-action="support" data-prefill="Beta feedback (${esc(BETA_FEATURES[f]?.label || f)}): ">${I.msg}Feedback</button>`;
 const libVisible = () => betaOn('library');
 
@@ -48,9 +59,14 @@ function betaSection() {
       <div class="err" id="betaErr" role="alert"></div><button type="button" class="btn btn-ghost btn-sm" data-action="beta-join">${I.sparkle}Join the beta</button>`}</div>`;
 }
 Object.assign(ACTIONS, {
-  'beta-join': () => { if (!$('#betaOk')?.checked) { $('#betaErr').textContent = 'Tick the box to confirm you understand beta features may change.'; return; }
-    S.account.betaAt = now(); persist(); toast('Welcome to the beta', 'sparkle'); drawAccount(); render(); },
-  'beta-leave': () => confirmModal({ title: 'Leave the beta?', body: 'Beta features will be hidden. Your Library submissions and permissions stay as they are.', ok: 'Leave beta' }, () => { S.account.betaAt = null; persist(); toast('You left the beta'); render(); }),
+  'beta-join': async () => { if (!$('#betaOk')?.checked) { $('#betaErr').textContent = 'Tick the box to confirm you understand beta features may change.'; return; }
+    if (!CONFIG.demo) { try { await hubCloud.rpc('beta_join'); AUTH_SERVICE.profile = await authLoadProfile(AUTH_SERVICE.user); authMirrorProfile(); } catch (e) { $('#betaErr').textContent = hubMsg(e); return; } }
+    else { S.account.betaAt = now(); persist(); }
+    toast('Welcome to the beta', 'sparkle'); drawAccount(); render(); },
+  'beta-leave': () => confirmModal({ title: 'Leave the beta?', body: 'Beta features will be hidden. Your Library submissions and permissions stay as they are.', ok: 'Leave beta' }, async () => {
+    if (!CONFIG.demo) { try { await hubCloud.rpc('beta_leave'); AUTH_SERVICE.profile = await authLoadProfile(AUTH_SERVICE.user); authMirrorProfile(); } catch (e) { return toast(hubMsg(e), 'alert'); } }
+    else { S.account.betaAt = null; persist(); }
+    toast('You left the beta'); drawAccount(); render(); }),
   'lib-open': (a, e) => { e?.preventDefault?.(); closeModal(); UI.hubTab = 'library'; nav('#/hub'); }
 });
 
