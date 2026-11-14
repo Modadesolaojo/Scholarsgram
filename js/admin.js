@@ -151,8 +151,7 @@ function renderAdmin(r) {
     hubCloud.loadQueue();
     if (tab !== 'hub') {
       admCloud.load(tab);
-      if (!admCloud.ready(tab)) { m.innerHTML = mt + head(ADMIN_TABS.find(t => t[0] === tab)[1], admCloud.err ? 'Could not load.' : 'Loading…') +
-        `<section class="card"><p class="sub" style="margin:0">${admCloud.err ? esc(admCloud.err) + ' <button type="button" class="btn btn-ghost btn-sm" data-action="adm-refresh">Try again</button>' : 'Fetching the latest figures…'}</p></section>`; return; }
+      if (!admCloud.ready(tab)) { m.innerHTML = mt + head(ADMIN_TABS.find(t => t[0] === tab)[1], '') + (admCloud.err ? errorBox(admCloud.err, 'adm-refresh') : pageLoader('Fetching the latest figures…')); return; }
     }
   }
   if (tab === 'overview') {
@@ -233,7 +232,7 @@ function renderAdmin(r) {
   m.innerHTML = mt + html;
 }
 Object.assign(ACTIONS, {
-  'adm-refresh': () => { if (!CONFIG.demo) { admCloud.err = ''; admCloud.failed = {}; const t = route().v; if (t === 'hub') hubCloud.loadQueue(true); else admCloud.load(t, true); toast('Refreshing', 'refresh'); return; } UI.admSeed = (UI.admSeed || 0) + 1; toast('Refreshed', 'refresh'); render(); },
+  'adm-refresh': () => { if (!CONFIG.demo) { admCloud.err = ''; admCloud.failed = {}; const t = route().v; if (t === 'hub') hubCloud.loadQueue(true); else { admCloud.load(t, true); render(); } toast('Refreshing', 'refresh'); return; } UI.admSeed = (UI.admSeed || 0) + 1; toast('Refreshed', 'refresh'); render(); },
   'adm-win': a => { UI.admWin = +a.dataset.n; render(); },
   'adm-hubtab': a => { UI.admHub = a.dataset.t; render(); },
   'adm-modtab': a => { UI.admMod = a.dataset.t; render(); },

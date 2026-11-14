@@ -317,7 +317,7 @@ function renderCohorts(r) {
     }
     if (signedIn() && !cohortCloud.st.loaded) {
       cohortCloud.load();
-      $('#main').innerHTML = cohortCloud.st.failed ? emptyBox('ghost', 'Cohorts could not load. Check your connection and refresh the page.') : emptyBox('ghost', 'Loading…'); return;
+      $('#main').innerHTML = cohortCloud.st.failed ? errorBox('Cohorts could not load. Check your connection and try again.', 'retry-cohorts') : pageLoader('Loading cohorts…'); return;
     }
   }
   const m = $('#main');
@@ -371,7 +371,7 @@ function renderCohorts(r) {
         : emptyBox('route', `You haven't joined any cohorts yet.<div style="margin-top:12px"><a class="btn btn-primary btn-sm" href="#/cohorts/discover">Discover cohorts</a></div>`));
   } else if (r.v === 'post') {
     const p = post(r.id);
-    if (!p && !CONFIG.demo && !cohortCloud.missing[r.id]) { m.innerHTML = cohortsTabs(r) + emptyBox('ghost', 'Loading…'); return; }
+    if (!p && !CONFIG.demo && !cohortCloud.missing[r.id]) { m.innerHTML = cohortsTabs(r) + pageLoader('Loading post…'); return; }
     if (!p || !visiblePost(p)) { m.innerHTML = emptyBox('ghost', `This post was removed or doesn't exist.<br><br><a href="#/cohorts">Back to feed</a>`); return; }
     const o = opp(p.cohort), ms = myStage(o.id);
     const typing = UI.typing && UI.typing.postId === p.id ? `<div class="typing">${avatar(UI.typing.alias, 'sm')}<b>${esc(UI.typing.alias)}</b> is replying <span class="dots"><span></span><span></span><span></span></span></div>` : '';
@@ -505,7 +505,7 @@ function threadHTML(c) {
 function renderDM(r) {
   const c = r.id && dm.conv(r.id);
   if (!CONFIG.demo && !dmCloud.loaded) {
-    $('#main').innerHTML = emptyBox('ghost', dmCloud.failed ? 'Messages could not load. Check your connection and try again.' : 'Loading…');
+    $('#main').innerHTML = dmCloud.failed ? errorBox('Messages could not load. Check your connection and try again.', 'retry-dm') : pageLoader('Loading messages…');
     return;
   }
   if (r.id && (!c || S.dm.blocked.includes(c.peer))) { nav('#/messages'); return; }
@@ -894,10 +894,10 @@ const cohortCloud = {
       return cohortCloud.call(async () => { await cohortCloud.rpc('post_hide', { p_post: p.id }); p.hidden = true; toast('Post hidden', 'eyeOff'); if (route().v === 'post') nav('#/cohorts'); else render(); }); },
     'delete': a => { UI.menu = null; render(); confirmModal({ title: 'Delete this post?', body: 'Replies will be removed too.', ok: 'Delete', danger: true }, () =>
       cohortCloud.call(async () => { await cohortCloud.rpc('post_delete', { p_post: a.dataset.id }); S.posts = S.posts.filter(x => x.id !== a.dataset.id); toast('Deleted', 'trash'); nav('#/cohorts'); })); },
-    'quick-join': (a, e) => { e.stopPropagation(); const id = a.dataset.id;
-      return cohortCloud.call(async () => { cohortCloud.apply(await cohortCloud.rpc('cohort_join', { p_cohort: id, p_stage: 0 })); toast('Joined ' + opp(id).name + '. Set your stage inside.', 'check'); nav('#/cohorts/c/' + id); }); },
-    'join': a => { const id = a.dataset.id, s = +($('#joinStage')?.value || 0);
-      return cohortCloud.call(async () => { cohortCloud.apply(await cohortCloud.rpc('cohort_join', { p_cohort: id, p_stage: s })); toast('Joined at ' + stageName(opp(id), s), 'check'); render(); }); },
+    'quick-join': (a, e) => { e.stopPropagation(); const id = a.dataset.id, first = !Object.keys(S.journey).length;
+      return cohortCloud.call(async () => { cohortCloud.apply(await cohortCloud.rpc('cohort_join', { p_cohort: id, p_stage: 0 })); toast('Joined ' + opp(id).name + '. Set your stage inside.', 'check'); nav('#/cohorts/c/' + id); if (first) celebrate('joined', opp(id).name); }); },
+    'join': a => { const id = a.dataset.id, s = +($('#joinStage')?.value || 0), first = !Object.keys(S.journey).length;
+      return cohortCloud.call(async () => { cohortCloud.apply(await cohortCloud.rpc('cohort_join', { p_cohort: id, p_stage: s })); toast('Joined at ' + stageName(opp(id), s), 'check'); render(); if (first) celebrate('joined', opp(id).name); }); },
     'leave': a => confirmModal({ title: 'Leave this cohort?', body: 'Your posts stay. Your stage is removed from the counts.', ok: 'Leave' }, () =>
       cohortCloud.call(async () => { await cohortCloud.rpc('cohort_leave', { p_cohort: a.dataset.id }); delete S.journey[a.dataset.id]; toast('Left cohort'); render(); cohortCloud.load(true); })),
     'stage': a => { const id = a.dataset.id, s = +a.dataset.s, o = opp(id), prev = myStage(id); if (s === prev) return;
