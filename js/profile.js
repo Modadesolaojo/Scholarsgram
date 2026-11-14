@@ -126,6 +126,7 @@ let aliasT;
 INPUTS['alias-in'] = el => { clearTimeout(aliasT); aliasT = setTimeout(() => { const r = aliasCheck(el.value), box = $(el.dataset.msg);
   if (box) box.innerHTML = el.value.trim() ? aliasMsgHTML(r) : ''; const big = $(el.dataset.big), av = $(el.dataset.av);
   if (r.ok && big) { big.textContent = el.value.trim(); if (av) av.innerHTML = avatar(el.value.trim(), 'lg'); } }, 180); };
+const aliasChangesUsed = () => S.me?.aliasCooldownUntil && S.me.aliasCooldownUntil <= now() ? 0 : Math.min(ALIAS.changeLimit, S.me?.aliasChangeCount || 0);
 const nextAliasChange = () => S.me?.aliasCooldownUntil > now() ? S.me.aliasCooldownUntil : 0;
 function aliasHistoryHTML(list) {
   if (!list || !list.length) return '';
