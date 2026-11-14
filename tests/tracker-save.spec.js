@@ -75,8 +75,13 @@ test('edit and status failures preserve the latest in-memory state and the prior
 
 test('delayed failure is persistent and retry commits the newest offline changes', async ({context,page}) => {
   await create(page,'Offline application');
+  // A removed landing node is not sufficient: its transition also controls
+  // body.landing-on, which hides the entire workspace (including save warnings).
+  // Finish that transition before installing a fake clock for delayed writes.
+  await expect(page.locator('body')).not.toHaveClass(/landing-on/);
+  await expect(page.locator('#main')).toBeVisible();
   await context.setOffline(true);
-  await expect(page.locator('#landing')).toHaveCount(0);
+  await expect(page.locator('#main')).toBeVisible();
   await page.clock.install();
   await page.evaluate(() => {
     window.blockTrackerStorage = 'QuotaExceededError';
