@@ -70,7 +70,7 @@ const stackBar = st => { const t = Object.values(st).reduce((a, b) => a + b, 0) 
 function trackingSection(limit) {
   const all = trackingData(), q = (UI.admTq || '').toLowerCase(), cat = UI.admTcat || 'all', sort = UI.admTsort || 'n';
   let L = all.filter(e => (cat === 'all' || e.category === cat) && (!q || (e.name + ' ' + e.org).toLowerCase().includes(q)));
-  const small = L.filter(e => e.n < 5).length; if (!UI.admTsmall) L = L.filter(e => e.n >= 5);
+  const small = L.filter(e => e.n < 5).length; if (UI.admTsmall === false) L = L.filter(e => e.n >= 5);
   L.sort(sort === 'new' ? (a, b) => b.new7 - a.new7 : sort === 'offer' ? (a, b) => b.st.offer / b.n - a.st.offer / a.n : (a, b) => b.n - a.n);
   const total = all.reduce((s, e) => s + e.n, 0);
   if (limit) { const top = L.slice(0, limit), max = Math.max(1, ...top.map(e => e.n));
@@ -84,10 +84,10 @@ function trackingSection(limit) {
       <button type="button" class="btn btn-ghost btn-sm" data-action="adm-tcsv">${I.sheet}Export CSV</button></div>
     <section class="card chart-card" style="padding:12px 16px"><div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Opportunity</th><th>Category</th><th class="n">Tracking</th><th>Status mix</th><th class="n">Offers</th><th class="n">New 7d</th><th></th></tr></thead><tbody>
       ${L.map(e => `<tr class="trk-row"><td><div class="trk-name">${esc(e.name)}</div><div class="trk-org">${esc(e.org || '')}${e.linked === 'title' ? ' · matched by title' : ''}</div></td><td>${catTag(e.category in CATS ? e.category : 'general')}</td>
-        <td class="n"><span class="big-num">${cnt(e.n)}</span></td><td>${e.n >= 5 ? stackBar(e.st) : '<span class="faint">hidden</span>'}</td><td class="n">${e.n >= 5 ? cnt(e.st.offer) : '—'}</td><td class="n">${e.n >= 5 ? cnt(e.new7) + ' ' + trend(e) : '—'}</td>
+        <td class="n"><span class="big-num">${kfmt(e.n)}</span>${e.n < 5 ? ' <span class="tag c-slate" title="Fewer than 5 people track this">under 5</span>' : ''}</td><td>${stackBar(e.st)}</td><td class="n">${kfmt(e.st.offer)}</td><td class="n">${kfmt(e.new7)} ${trend(e)}</td>
         <td>${e.linked !== 'title' ? `<span class="tag c-mint">${e.linked === 'cohort' ? 'Cohort' : 'Hub'}</span>` : e.n >= 25 ? `<button type="button" class="btn btn-ghost btn-sm" data-action="adm-tohub" data-name="${esc(e.name)}" data-org="${esc(e.org || '')}" data-cat="${e.category}">${I.plus}Add to Hub</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>
-    ${small ? `<label class="toggle" style="margin-top:10px"><input type="checkbox" data-change="adm-tsmall" ${UI.admTsmall ? 'checked' : ''}> Show ${small} opportunit${small === 1 ? 'y' : 'ies'} with fewer than 5 trackers (details hidden)</label>` : ''}</section>
+    ${small ? `<label class="toggle" style="margin-top:10px"><input type="checkbox" data-change="adm-tsmall" ${UI.admTsmall !== false ? 'checked' : ''}> Show ${small} opportunit${small === 1 ? 'y' : 'ies'} with fewer than 5 trackers</label>` : ''}</section>
     <div class="legend" style="margin:-4px 4px 16px">${STATUSES.map(([, l, c]) => `<span class="${c}"><i></i>${l}</span>`).join('')}</div>`;
 }
 /* ---------- production: every number comes from an admin_* function that checks is_admin() on the server ---------- */
@@ -292,9 +292,9 @@ Object.assign(CHANGES, {
 });
 let admTQ; INPUTS['adm-tq'] = el => { clearTimeout(admTQ); admTQ = setTimeout(() => { UI.admTq = el.value; const p = el.selectionStart; render(); const n = $('[data-input="adm-tq"]'); if (n) { n.focus(); n.setSelectionRange(p, p); } }, 180); };
 Object.assign(ACTIONS, {
-  'adm-tcsv': () => { const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, rows = trackingData().filter(e => e.n >= 5).sort((a, b) => b.n - a.n);
+  'adm-tcsv': () => { const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, rows = trackingData().filter(e => e.n >= 5 || UI.admTsmall !== false).sort((a, b) => b.n - a.n);
     download(`scholarsgram-tracking-${toDateInput(now())}.csv`, '\ufeff' + [['Opportunity', 'Organisation', 'Category', 'Tracking', ...STATUSES.map(s => s[1]), 'New 7d'].map(q).join(','),
-      ...rows.map(e => [e.name, e.org, CATS[e.category]?.label || e.category, e.n, ...STATUSES.map(([k]) => e.st[k]), e.new7].map(q).join(','))].join('\r\n'), 'text/csv;charset=utf-8'); toast('Exported (groups under 5 left out)', 'sheet'); },
+      ...rows.map(e => [e.name, e.org, CATS[e.category]?.label || e.category, e.n, ...STATUSES.map(([k]) => e.st[k]), e.new7].map(q).join(','))].join('\r\n'), 'text/csv;charset=utf-8'); toast('Exported', 'sheet'); },
   'adm-tohub': a => { UI.hubDraft = null; nav('#/hub/submit?type=opportunity'); setTimeout(() => { const f = UI.hubDraft?.fields; if (f) { f.title = a.dataset.name; f.org = a.dataset.org; f.oppType = a.dataset.cat; UI.hubKeep = true; render(); } toast('Draft started from tracking data', 'hub'); }, 60); }
 });
 

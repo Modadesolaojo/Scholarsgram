@@ -37,9 +37,9 @@ begin
   rep := rep || E'PASS overview has 30-day series and totals\n';
   j := public.admin_tracking();
   if not exists (select 1 from jsonb_array_elements(j) e where e->>'name' = 'QA Seven Programme' and (e->>'n')::int = 6 and (e->'st'->>'planning')::int = 6) then raise exception 'FAIL tracking group %', j; end if;
-  if exists (select 1 from jsonb_array_elements(j) e where e::text ilike '%lonely%') then raise exception 'FAIL small group named'; end if;
-  if not exists (select 1 from jsonb_array_elements(j) e where (e->>'n')::int = 2 and e->>'name' like 'Hidden%' and e->'st' = '{}'::jsonb) then raise exception 'FAIL small group not hidden'; end if;
-  rep := rep || E'PASS tracking groups by normalised title; groups under 5 are hidden\n';
+  if not exists (select 1 from jsonb_array_elements(j) e where e->>'name' = 'QA Lonely Thing' and (e->>'n')::int = 2 and (e->>'small')::boolean) then raise exception 'FAIL small group not flagged'; end if;
+  if j::text ilike '%qa7a@%' or j::text ilike '%user_id%' then raise exception 'FAIL tracking leaks identity'; end if;
+  rep := rep || E'PASS tracking groups by normalised title; groups under 5 are flagged small (stage 10: details visible to admins, no identities)\n';
   j := public.admin_reports(true);
   if jsonb_array_length(j) <> 1 or j->0->>'alias' <> 'QA7_Alpha_Owl' or j->0->'snapshot'->>'body' <> 'Send me money' then raise exception 'FAIL report list %', j; end if;
   if j::text ilike '%qa7a@%' or j::text ilike '%user_id%' then raise exception 'FAIL report leaks identity'; end if;
