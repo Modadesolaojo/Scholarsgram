@@ -76,13 +76,14 @@ test('edit and status failures preserve the latest in-memory state and the prior
 test('delayed failure is persistent and retry commits the newest offline changes', async ({context,page}) => {
   await create(page,'Offline application');
   await context.setOffline(true);
+  await expect(page.locator('#landing')).toHaveCount(0);
   await page.clock.install();
   await page.evaluate(() => {
     window.blockTrackerStorage = 'QuotaExceededError';
     S.apps[0].notes = 'First note';
     persist();
   });
-  await page.clock.fastForward(5000);
+  await page.clock.runFor(5000);
   await expect(warning(page)).toBeVisible();
   await page.evaluate(() => {
     S.apps[0].notes = 'Latest note';
@@ -92,7 +93,7 @@ test('delayed failure is persistent and retry commits the newest offline changes
   await expect(warning(page)).toBeVisible();
   await page.evaluate(() => {window.blockTrackerStorage = false;});
   await warning(page).getByRole('button',{name:'Retry save'}).click();
-  await page.clock.fastForward(5000);
+  await page.clock.runFor(5000);
   expect(await stored(page)).toMatchObject([{notes:'Latest note'}]);
   await expect(warning(page)).toHaveCount(0);
 });
