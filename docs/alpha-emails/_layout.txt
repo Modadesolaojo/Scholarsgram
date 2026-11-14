@@ -1,0 +1,1 @@
+(Each template below is a complete HTML email. Supabase fills {{ .ConfirmationURL }} and {{ .Email }}. Inline styles only, 560px wide, readable without images.)
