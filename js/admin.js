@@ -93,12 +93,13 @@ function trackingSection(limit) {
 /* ---------- production: every number comes from an admin_* function that checks is_admin() on the server ---------- */
 const ADM_LIVE_KEYS = new Set(['adm-refresh', 'adm-win', 'adm-modtab', 'adm-rep', 'adm-tcat', 'adm-tsort', 'adm-tsmall', 'adm-tq', 'adm-tcsv', 'adm-tohub', 'adm-cohort-delete', 'adm-cohort-del',
   'fb-f', 'fb-status', 'fb-csv', 'fb-q', 'sv-feedback',
-  'beta-join', 'beta-leave', 'flag-toggle']);   // beta: members join/leave, admins switch features   // feedback: the Support form and the admin Feedback tab
+  'beta-join', 'beta-leave', 'flag-toggle', 'adm-lib', 'adm-lib-redact', 'adm-jsonl',
+  'lib-add', 'lib-mine', 'lib-view', 'lib-adult', 'lib-redact', 'lib-report', 'lib-del', 'lib-f', 'lib-perm', 'lib-file', 'lib-text', 'lib-open']);   // beta + Library: members contribute and read, admins review   // feedback: the Support form and the admin Feedback tab
 const admCloud = {
-  d: null, tracking: null, cohorts: null, beta: null, loaded: {}, at: {}, busy: {}, failed: {}, err: '',
-  needs: { overview: ['overview', 'feedback'], tracker: ['overview'], users: ['overview'], tracking: ['tracking'], cohorts: ['overview', 'cohorts'], moderation: ['reports', 'audit', 'cohorts'], feedback: ['feedback'], beta: ['beta'] },
+  d: null, tracking: null, cohorts: null, beta: null, libQueue: null, corpus: null, loaded: {}, at: {}, busy: {}, failed: {}, err: '',
+  needs: { overview: ['overview', 'feedback'], tracker: ['overview'], users: ['overview'], tracking: ['tracking'], cohorts: ['overview', 'cohorts'], moderation: ['reports', 'audit', 'cohorts'], feedback: ['feedback'], beta: ['beta', 'libqueue', 'libstats'] },
   ready: tab => (admCloud.needs[tab] || []).every(k => admCloud.loaded[k]),
-  reset() { Object.assign(admCloud, { d: null, tracking: null, cohorts: null, beta: null, loaded: {}, at: {}, busy: {}, failed: {}, err: '' }); },
+  reset() { Object.assign(admCloud, { d: null, tracking: null, cohorts: null, beta: null, libQueue: null, corpus: null, loaded: {}, at: {}, busy: {}, failed: {}, err: '' }); },
   async fetch(k) {
     const rpc = (n, a) => hubCloud.rpc(n, a);
     if (k === 'overview') { const d = await rpc('admin_overview'); d.byCat = Object.fromEntries(Object.keys(CATS).map(c => [c, d.byCat[c] || 0])); d.byStatus = Object.fromEntries(STATUSES.map(([x]) => [x, d.byStatus[x] || 0])); admCloud.d = d; }
@@ -106,6 +107,8 @@ const admCloud = {
     else if (k === 'cohorts') admCloud.cohorts = (await rpc('admin_cohorts')).map(c => ({ ...cohortCloud.oppFrom(c), posts: c.posts, fromHub: c.fromHub, members: c.members }));
     else if (k === 'reports') { const [o, c] = await Promise.all([rpc('admin_reports', { p_open: true }), rpc('admin_reports', { p_open: false })]); S.reports = [...o, ...c]; }
     else if (k === 'beta') { const b = await rpc('admin_beta_overview'); S.flags = { library: true, ...b.flags }; admCloud.beta = b; }
+    else if (k === 'libqueue') admCloud.libQueue = await rpc('admin_library_queue');
+    else if (k === 'libstats') admCloud.corpus = await rpc('admin_library_corpus_stats');
     else if (k === 'feedback') S.feedback = await rpc('feedback_list', { p_limit: 1000 });
     else if (k === 'audit') S.audit = await rpc('admin_audit_list', { p_limit: 100 });
   },
@@ -129,7 +132,7 @@ const ADMIN_TABS = [['overview', 'Overview', 'chart'], ['tracking', 'What people
 function adminLeft(r) {
   if (!isAdmin()) return navItem('#/tracker', 'back', 'Back to app', false);
   const pend = hubQueueSubs().filter(s => s.status === 'pending').length, open = S.reports.filter(x => x.status === 'open').length;
-    const fbNew = (S.feedback || []).filter(f => f.status === 'new').length, libPend = S.library.filter(x => x.status === 'pending').length;
+    const fbNew = (S.feedback || []).filter(f => f.status === 'new').length, libPend = (CONFIG.demo ? S.library : admCloud.libQueue || []).filter(x => x.status === 'pending').length;
   const badge = { hub: pend, moderation: open, feedback: fbNew, beta: libPend };
   return ADMIN_TABS.map(([k, l, i]) => navItem('#/admin/' + k, i, l, r.v === k, badge[k] ? `<span class="count hot">${badge[k]}</span>` : '')).join('') +
     `<div class="side-label">ScholarsGram</div>` + navItem('#/tracker', 'back', 'Back to app', false) + `<p class="side-note">Not linked publicly. Access is checked on the server for every request.</p>`;
@@ -338,37 +341,42 @@ function betaAdmin() {
       ${Object.entries(BETA_FEATURES).map(([k, f]) => `<div class="set-row"><div><div class="lb">${esc(f.label)} <span class="beta-tag">Beta</span></div><div class="ds">${esc(f.blurb)}</div></div>
         <button type="button" class="switch" role="switch" aria-checked="${betaOn(k)}" aria-label="${esc(f.label)}" data-action="flag-toggle" data-k="${k}"></button></div>`).join('')}
       ${CONFIG.demo ? '' : `<p class="sub" style="margin:12px 0 0">${kfmt(admCloud.beta?.members || 0)} member${(admCloud.beta?.members || 0) === 1 ? '' : 's'} in the beta programme.</p>`}</section>
-    ${CONFIG.demo ? '' : '<section class="card chart-card"><h3>Library review</h3><p class="sub" style="margin:0">Library review and the training-set export are connected in the next update.</p></section>'}
-    ${CONFIG.demo ? libraryAdmin() : ''}`;
+    ${libraryAdmin()}`;
 }
 function libraryAdmin() {
-  const pend = S.library.filter(x => x.status === 'pending'), corpus = S.library.filter(x => x.status === 'approved' && x.trainAI);
-  return `<section class="card chart-card"><div class="panel-head"><h3>Library review</h3><span class="sub">${pend.length} pending</span></div>
-      ${pend.length ? pend.map(x => { const pv = piiPreview(x.text); return `<div class="q-item" style="padding:16px 0">
+  const queue = CONFIG.demo ? S.library.filter(x => x.status === 'pending') : (admCloud.libQueue || []), pend = queue.filter(x => x.status === 'pending');
+  const corpusN = CONFIG.demo ? S.library.filter(x => x.status === 'approved' && x.trainAI).length : (admCloud.corpus?.total || 0);
+  const byOutcome = LIB_OUTCOMES.map(([k, l, c]) => [l, CONFIG.demo ? S.library.filter(x => x.status === 'approved' && x.trainAI && x.outcome === k).length : (admCloud.corpus?.byOutcome?.[k] || 0), c]).filter(r => r[1]);
+  return `<section class="card chart-card"><div class="panel-head"><h3>Library review</h3><span class="sub">${pend.length} pending${queue.length > pend.length ? ` · ${queue.length - pend.length} reported` : ''}</span></div>
+      ${queue.length ? queue.map(x => { const pv = piiPreview(x.text), rep = x.status === 'approved'; return `<div class="q-item" style="padding:16px 0">
         <div class="row"><span class="tag c-brand">${esc(x.type)}</span>${outcomeTag(x.outcome)}${catTag(x.category)}<span class="sub">${esc(x.year)}${x.interview ? ' · interview' : ''}</span><span class="spacer"></span><span class="who">${ago(x.createdAt)}</span></div>
-        <div class="t" style="margin-top:8px">${esc(x.application)}</div>
+        <div class="t" style="margin-top:8px">${esc(x.application)}${rep ? ` <span class="tag c-rose">${x.reports} report${x.reports === 1 ? '' : 's'}</span>` : ''}</div>
         <div class="row" style="margin-top:6px"><span class="tag ${x.showInLibrary ? 'c-mint' : 'c-faint'}">(a) Library ${x.showInLibrary ? 'yes' : 'no'}</span><span class="tag ${x.trainAI ? 'c-mint' : 'c-faint'}">(b) Training ${x.trainAI ? 'yes' : 'no'}</span></div>
         ${x.notes ? `<div class="review-note"><b>Applicant notes</b>${esc(x.notes)}</div>` : ''}
         ${piiSummary(pv.hits).replace('data-action="lib-redact"', `data-action="adm-lib-redact" data-id="${x.id}"`)}
         <textarea class="field" id="libt-${x.id}" rows="7" aria-label="Document text (edit to redact)">${esc(x.text)}</textarea>
         <textarea class="field q-note" id="libn-${x.id}" rows="2" maxlength="600" placeholder="Note to the contributor (required for changes or rejection)"></textarea>
-        <div class="q-acts"><button type="button" class="btn btn-primary btn-sm" data-action="adm-lib" data-id="${x.id}" data-to="approved">${I.check}Approve</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-action="adm-lib" data-id="${x.id}" data-to="changes">${I.edit}Request changes</button>
-          <button type="button" class="btn btn-danger btn-sm" data-action="adm-lib" data-id="${x.id}" data-to="rejected">${I.x}Reject</button></div></div>`; }).join('')
+        <div class="q-acts"><button type="button" class="btn btn-primary btn-sm" data-action="adm-lib" data-id="${x.id}" data-to="approved">${I.check}${rep ? 'Keep it' : 'Approve'}</button>
+          ${rep ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-action="adm-lib" data-id="${x.id}" data-to="changes">${I.edit}Request changes</button>`}
+          <button type="button" class="btn btn-danger btn-sm" data-action="adm-lib" data-id="${x.id}" data-to="${rep ? 'removed' : 'rejected'}">${I.x}${rep ? 'Remove' : 'Reject'}</button></div></div>`; }).join('')
       : '<p class="sub" style="margin:0">Nothing waiting for review.</p>'}</section>
-    <section class="card chart-card"><div class="panel-head"><h3>AI review training set</h3><button type="button" class="btn btn-ghost btn-sm" data-action="adm-jsonl" ${corpus.length ? '' : 'disabled'}>${I.download}Export JSONL</button></div>
-      <p class="sub">${corpus.length} approved, redacted document${corpus.length === 1 ? '' : 's'} with training permission (b). No model is trained here; this is the clean dataset for later.</p>
-      ${hbars(LIB_OUTCOMES.map(([k, l, c]) => [l, corpus.filter(x => x.outcome === k).length, c]).filter(r => r[1]), 110)}</section>`;
+    <section class="card chart-card"><div class="panel-head"><h3>AI review training set</h3><button type="button" class="btn btn-ghost btn-sm" data-action="adm-jsonl" ${corpusN ? '' : 'disabled'}>${I.download}Export JSONL</button></div>
+      <p class="sub">${corpusN} approved, redacted document${corpusN === 1 ? '' : 's'} with training permission (b). No model is trained here; this is the clean dataset for later.</p>
+      ${hbars(byOutcome, 110)}</section>`;
 }
 Object.assign(ACTIONS, {
   'flag-toggle': a => { const k = a.dataset.k;
     if (!CONFIG.demo) return void admCloud.act(() => hubCloud.rpc('admin_flag_set', { p_key: k, p_enabled: !betaOn(k) }).then(() => toast(`${BETA_FEATURES[k].label} ${betaOn(k) ? 'off' : 'on'}`, 'sparkle')), ['beta']); S.flags[k] = !betaOn(k); persist(); audit(S.flags[k] ? 'Enabled beta feature' : 'Disabled beta feature', BETA_FEATURES[k].label); toast(`${BETA_FEATURES[k].label} ${S.flags[k] ? 'on' : 'off'}`, 'sparkle'); render(); },
   'adm-lib-redact': a => { const t = $('#libt-' + a.dataset.id); t.value = redactAll(t.value); toast('Redacted in the review copy', 'eyeOff'); },
-  'adm-lib': a => { const x = S.library.find(d => d.id === a.dataset.id), to = a.dataset.to, note = ($('#libn-' + x.id)?.value || '').trim();
+  'adm-lib': a => { const x = (CONFIG.demo ? S.library : admCloud.libQueue || []).find(d => d.id === a.dataset.id), to = a.dataset.to, note = ($('#libn-' + x.id)?.value || '').trim();
     if (to !== 'approved' && note.length < 5) { toast('Add a short note for the contributor', 'alert'); $('#libn-' + x.id)?.focus(); return; }
+    if (!CONFIG.demo) return void admCloud.act(() => hubCloud.rpc('admin_library_decide', { p_id: x.id, p_to: to, p_note: note, p_text: to === 'approved' ? $('#libt-' + x.id).value.trim() : null })
+      .then(() => toast({ approved: 'Approved', changes: 'Changes requested', rejected: 'Rejected', removed: 'Removed from the Library' }[to], 'check')), ['beta']);
     x.text = $('#libt-' + x.id).value.trim(); x.status = to; x.note = note; x.reviewedAt = now(); audit('Library ' + to, x.application, note); persist();
     toast({ approved: 'Approved and published to the Library', changes: 'Changes requested', rejected: 'Rejected' }[to], 'check'); render(); },
-  'adm-jsonl': () => { const rows = S.library.filter(x => x.status === 'approved' && x.trainAI).map(x => JSON.stringify({ id: x.id, type: x.type, category: x.category, application: x.application, year: x.year, outcome: x.outcome, interview: x.interview, notes: x.notes, redacted_text: x.text, consent_at: new Date(x.consentB).toISOString() }));
+  'adm-jsonl': async () => {
+    if (!CONFIG.demo) { try { const r = await hubCloud.rpc('admin_review_corpus_export'); download(`scholarsgram-review-corpus-${toDateInput(now())}.jsonl`, r.map(x => JSON.stringify(x)).join('\n') + '\n', 'application/x-ndjson'); toast(`Exported ${r.length} record${r.length === 1 ? '' : 's'}`, 'download'); } catch (e) { toast(hubMsg(e), 'alert'); } return; }
+    const rows = S.library.filter(x => x.status === 'approved' && x.trainAI).map(x => JSON.stringify({ id: x.id, type: x.type, category: x.category, application: x.application, year: x.year, outcome: x.outcome, interview: x.interview, notes: x.notes, redacted_text: x.text, consent_at: new Date(x.consentB).toISOString() }));
     download(`scholarsgram-review-corpus-${toDateInput(now())}.jsonl`, rows.join('\n') + '\n', 'application/x-ndjson'); toast(`Exported ${rows.length} record${rows.length === 1 ? '' : 's'}`, 'download'); }
 });
 
