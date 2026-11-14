@@ -21,7 +21,7 @@ test('beta welcome is private, verified, idempotent and uses server-only Brevo c
   expect(fn).not.toContain('console.log');
   expect(sql).toContain('user_id uuid primary key');
   expect(sql).toContain('beta_opt_in_at is not null');
-  expect(sql).toContain("status='sent'");
+  expect(sql).toContain("status in ('sending','sent','failed')");
   expect(sql).toContain('enable row level security');
   expect(sql).toContain('grant execute on function public.beta_welcome_claim(uuid) to service_role');
 });
