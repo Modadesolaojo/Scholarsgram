@@ -227,9 +227,130 @@ function cohortsRight(r) {
 
 /* ---------- components ---------- */
 const aliasEl = (x, name) => x.anon ? `<span class="alias">${esc(name)}</span>` : `<button type="button" class="alias alias-btn" data-action="profile" data-alias="${esc(x.alias)}">${esc(name)}</button>`;
+const cohortReactions = {
+  pending: new Map(),
+  version: 0,
+  key(action, id, kind) { return (action === 'react' ? 'post:' : 'reply:') + id + ':' + kind; },
+  view(action, id, kind, on, count) {
+    const entry = cohortReactions.pending.get(cohortReactions.key(action, id, kind));
+    const intended = entry ? entry.desired : !!on;
+    return {on:intended, count:Math.max(0, (+count || 0) + Number(intended) - Number(!!on)),
+      busy:entry ? 'aria-busy="true"' : ''};
+  },
+  target(entry) {
+    const p = post(entry.postId);
+    return entry.action === 'react' ? p : p && findC(p.comments, entry.id);
+  },
+  confirmed(entry, target) {
+    return entry.action === 'react' ? [target.mine[entry.kind], target.reactions[entry.kind]] : [target.myHelped, target.helped];
+  },
+  apply(entry, result) {
+    const target = cohortReactions.target(entry);
+    if (!target) return;
+    const [on,count] = cohortReactions.confirmed(entry,result);
+    if (typeof on !== 'boolean' || !Number.isFinite(count)) throw new Error('Invalid reaction response');
+    if (entry.action === 'react') {
+      target.mine[entry.kind] = on;
+      target.reactions[entry.kind] = Math.max(0,count);
+    } else { target.myHelped = on; target.helped = Math.max(0,count); }
+    ++cohortReactions.version;
+  },
+  paint(entry, animate = false) {
+    const target = cohortReactions.target(entry);
+    if (!target) return;
+    const [on,count] = cohortReactions.confirmed(entry,target);
+    const view = cohortReactions.view(entry.action,entry.id,entry.kind,on,count);
+    for (const button of $$('.re[data-action="' + entry.action + '"]')) {
+      if (button.dataset.id !== entry.id || (button.dataset.k || 'helped') !== entry.kind) continue;
+      if (animate) reactFX(button,view.on,view.count);
+      else {
+        button.classList.toggle('on',view.on);
+        button.setAttribute('aria-pressed',view.on);
+        button.querySelector('.n').textContent = kfmt(view.count);
+      }
+      if (view.busy) button.setAttribute('aria-busy','true');
+      else button.removeAttribute('aria-busy');
+    }
+  },
+  async toggle(action, postId, id, kind) {
+    const key = cohortReactions.key(action,id,kind);
+    const pending = cohortReactions.pending;
+    const active = pending.get(key);
+    if (active) {
+      active.desired = !active.desired;
+      cohortReactions.paint(active,true);
+      return;
+    }
+    const entry = {action,postId,id,kind};
+    const target = cohortReactions.target(entry);
+    if (!target) return;
+    const [on] = cohortReactions.confirmed(entry,target);
+    entry.desired = !on;
+    const revision = AUTH_SERVICE.revision;
+    const current = () => revision === AUTH_SERVICE.revision && pending.get(key) === entry;
+    pending.set(key,entry);
+    cohortReactions.paint(entry,true);
+    try {
+      while (current()) {
+        const sent = entry.desired;
+        const result = await (action === 'react'
+          ? cohortCloud.rpc('post_react',{p_post:id,p_kind:kind,p_on:sent})
+          : cohortCloud.rpc('reply_helped',{p_reply:id,p_on:sent}));
+        if (!current()) return;
+        cohortReactions.apply(entry,result);
+        if (entry.desired === sent || entry.desired === cohortReactions.confirmed(entry,result)[0]) break;
+        cohortReactions.paint(entry);
+      }
+    } catch {
+      if (!current()) return;
+      pending.delete(key);
+      const failedVersion = ++cohortReactions.version;
+      cohortReactions.paint(entry);
+      toast('Could not confirm your reaction. Please try again.', 'alert');
+      if (navigator.onLine !== false) {
+        try {
+          const fresh = await cohortCloud.rpc('post_get',{p_post:postId});
+          const result = action === 'react' ? fresh : fresh && findC(fresh.comments || [],id);
+          if (revision === AUTH_SERVICE.revision && failedVersion === cohortReactions.version && !pending.has(key) && result) {
+            cohortReactions.apply(entry,result);
+            cohortReactions.paint(entry);
+          }
+        } catch { /* A later feed or post refresh can reconcile the server state. */ }
+      }
+    } finally {
+      if (pending.get(key) === entry) {
+        pending.delete(key);
+        if (revision === AUTH_SERVICE.revision) cohortReactions.paint(entry);
+      }
+    }
+  },
+  preserve(old, incoming, stale) {
+    if (!old) return;
+    for (const kind of ['helped','same','been']) {
+      if (stale || cohortReactions.pending.has(cohortReactions.key('react',old.id,kind))) {
+        incoming.mine = {...incoming.mine,[kind]:old.mine[kind]};
+        incoming.reactions = {...incoming.reactions,[kind]:old.reactions[kind]};
+      }
+    }
+    const preserveReplies = replies => {
+      for (const reply of replies) {
+        const previous = findC(old.comments,reply.id);
+        if (previous && (stale || cohortReactions.pending.has(cohortReactions.key('help-c',reply.id,'helped')))) {
+          reply.myHelped = previous.myHelped; reply.helped = previous.helped;
+        }
+        preserveReplies(reply.replies || []);
+      }
+    };
+    preserveReplies(incoming.comments);
+  }
+};
+
 const reactBar = (p, detail) => {
   const o = opp(p.cohort), been = canBeen(p), r = p.reactions, m = p.mine;
-  const btn = (k, icon, label, title, extra = '') => `<button type="button" class="re ${k} ${m[k] ? 'on' : ''}" data-action="react" data-id="${p.id}" data-k="${k}" aria-pressed="${m[k]}" aria-label="${label}" title="${title}" ${extra}>${icon}<span class="n">${kfmt(r[k])}</span><span class="lbl-t">${label}</span></button>`;
+  const btn = (k, icon, label, title, extra = '') => {
+    const v = cohortReactions.view('react',p.id,k,m[k],r[k]);
+    return `<button type="button" class="re ${k} ${v.on ? 'on' : ''}" data-action="react" data-id="${p.id}" data-k="${k}" aria-pressed="${v.on}" ${v.busy} aria-label="${label}" title="${title}" ${extra}>${icon}<span class="n">${kfmt(v.count)}</span><span class="lbl-t">${label}</span></button>`;
+  };
   return `<div class="actions">${btn('helped', I.bulb, 'Helped', 'This helped me')}${btn('same', I.hands, 'Same here', 'Same here')}
     <button type="button" class="act" ${detail ? 'data-action="focus-comment"' : `data-open="${p.id}"`} aria-label="${commentsN(p)} comments">${I.cmt}<span>${kfmt(commentsN(p))}</span></button>
     ${detail ? btn('been', been || m.been ? I.compass : I.lock, 'Been there', been ? 'You have passed this stage' : 'Unlocks once you pass ' + stageName(o, p.stage), been || m.been ? '' : 'disabled') : ''}
@@ -326,12 +447,13 @@ const outcomeRow = o => { const j = S.journey[o.id]; if (!j || j.stage !== 4) re
 const sortC = l => [...l].filter(c => !c.removed).sort((a, b) => S.cSort === 'new' ? b.createdAt - a.createdAt : b.helped - a.helped);
 function commentHTML(p, c) {
   const o = opp(p.cohort), name = nameOf(c), mine = c.alias === '@me', isOP = !p.anon && c.alias === p.alias, proven = mine ? iAmProven(p.cohort) : c.proven;
+  const reaction = cohortReactions.view('help-c',c.id,'helped',c.myHelped,c.helped);
   return `<div class="cmt ${c.collapsed ? 'collapsed' : ''} ${UI.fresh === c.id ? 'fresh' : ''}" id="c-${c.id}">
     <div class="gut">${avatar(name, 'sm')}<div class="rail" data-action="collapse" data-id="${c.id}" title="Collapse thread"></div></div>
     <div class="cmt-main"><div class="cmt-head">${aliasEl(c, name)}${isOP ? '<span class="op">OP</span>' : ''}${mine ? '<span class="you">(you)</span>' : ''}${proven ? `<span class="proven">${I.check}</span>` : ''}${stagePill(o, c.stage)}<span class="faint">· ${ago(c.createdAt)}</span>
         ${c.collapsed ? `<button type="button" class="expand" data-action="collapse" data-id="${c.id}">+ ${countC(c.replies || []) + 1} hidden</button>` : ''}</div>
       <div class="cmt-body">${fmt(c.body)}</div>
-      <div class="cmt-actions"><button type="button" class="re helped ${c.myHelped ? 'on' : ''}" data-action="help-c" data-id="${c.id}" aria-pressed="${c.myHelped}" aria-label="Helped">${I.bulb}<span class="n">${kfmt(c.helped)}</span></button>
+      <div class="cmt-actions"><button type="button" class="re helped ${reaction.on ? 'on' : ''}" data-action="help-c" data-id="${c.id}" aria-pressed="${reaction.on}" ${reaction.busy} aria-label="Helped">${I.bulb}<span class="n">${kfmt(reaction.count)}</span></button>
         <button type="button" class="act" data-action="reply" data-id="${c.id}">${I.reply}Reply</button></div>
       <div class="reply-slot">${UI.replyTo === c.id ? `<form class="reply-box" data-form="reply" data-id="${c.id}"><textarea placeholder="Reply to ${esc(name)}" maxlength="2000" rows="2" aria-label="Reply"></textarea>
         <div class="row-end"><button type="button" class="btn btn-ghost btn-sm" data-action="cancel-reply">Cancel</button><button class="btn btn-primary btn-sm" type="submit">Reply</button></div></form>` : ''}</div>
@@ -758,6 +880,7 @@ const cohortCloud = {
       reportCtx = sharePost = null;
     }
     cohortCloud.owner = owner;
+    cohortReactions.pending.clear();
     S.me = null;
     S.opps = [];
     S.posts = [];
@@ -776,9 +899,10 @@ const cohortCloud = {
   journeyFrom(c) { return c.mine ? { stage: c.mine.stage, outcome: c.mine.outcome, since: c.mine.since, sync: !!c.mine.sync } : null; },
   apply(c) { const o = cohortCloud.oppFrom(c), i = S.opps.findIndex(x => x.id === o.id); if (i < 0) S.opps.push(o); else S.opps[i] = o;
     const j = cohortCloud.journeyFrom(c); if (j) S.journey[o.id] = j; else delete S.journey[o.id]; },
-  mergePosts(list) {
+  mergePosts(list, reactionVersion = cohortReactions.version) {
     for (const sp of list) {
       const old = S.posts.find(x => x.id === sp.id), p = { ...sp, cloud: true, hidden: old?.hidden || false, comments: sp.comments?.length ? sp.comments : (old?.comments || []) };
+      cohortReactions.preserve(old,p,reactionVersion !== cohortReactions.version);
       if (old) Object.assign(old, p); else S.posts.push(p);
     }
   },
@@ -812,16 +936,17 @@ const cohortCloud = {
     }
   },
   async fetch(key, args) {
+    const reactionVersion = cohortReactions.version;
     const s = cohortCloud.seen[key];
     if (!cohortCloud.live() || !S.me || (s && (s.busy || Date.now() - s.at < 20000))) return;
     const e = cohortCloud.seen[key] = { at: Date.now(), busy: true, sig: s?.sig || '' }; const rev = AUTH_SERVICE.revision; let changed = false;
     try {
       if (key.startsWith('post:')) {
         const p = await cohortCloud.rpc('post_get', { p_post: key.slice(5) }), sig = JSON.stringify(p);
-        if (rev === AUTH_SERVICE.revision && sig !== e.sig) { e.sig = sig; if (p) cohortCloud.mergePosts([p]); else cohortCloud.missing[key.slice(5)] = true; changed = true; }
+        if (rev === AUTH_SERVICE.revision && sig !== e.sig) { e.sig = sig; if (p) cohortCloud.mergePosts([p],reactionVersion); else cohortCloud.missing[key.slice(5)] = true; changed = true; }
       } else {
         const rows = await cohortCloud.rpc('feed', args), sig = JSON.stringify(rows);
-        if (rev === AUTH_SERVICE.revision && sig !== e.sig) { e.sig = sig; cohortCloud.mergePosts(rows || []); changed = true; }
+        if (rev === AUTH_SERVICE.revision && sig !== e.sig) { e.sig = sig; cohortCloud.mergePosts(rows || [],reactionVersion); changed = true; }
       }
     } catch { /* keep what is on screen; retried after the back-off */ }
     e.busy = false; if (changed) render();
@@ -927,10 +1052,13 @@ const cohortCloud = {
     setOutcome(id, outcome) { return cohortCloud.writeJourney('cohort_set_outcome', { p_cohort: id, p_outcome: outcome }); }
   },
   actions: {
-    'react': (a, e) => { e.stopPropagation(); const p = post(a.dataset.id), k = a.dataset.k; if (!p || (k === 'been' && !canBeen(p) && !p.mine.been)) return;
-      return cohortCloud.call(async () => { const r = await cohortCloud.rpc('post_react', { p_post: p.id, p_kind: k, p_on: !p.mine[k] }); cohortCloud.mergePosts([r]); reactFX(a, p.mine[k], p.reactions[k]); }); },
-    'help-c': a => { const p = post(route().id), c = p && findC(p.comments, a.dataset.id); if (!c) return;
-      return cohortCloud.call(async () => { const r = await cohortCloud.rpc('reply_helped', { p_reply: c.id, p_on: !c.myHelped }); c.helped = r.helped; c.myHelped = r.myHelped; reactFX(a, c.myHelped, c.helped); }); },
+    'react': (a, e) => {
+      e.stopPropagation();
+      const p = post(a.dataset.id), k = a.dataset.k;
+      if (!p || (k === 'been' && !canBeen(p) && !p.mine.been)) return;
+      return cohortReactions.toggle('react',p.id,p.id,k);
+    },
+    'help-c': a => cohortReactions.toggle('help-c',route().id,a.dataset.id,'helped'),
     'save': (a, e) => { e.stopPropagation(); UI.menu = null; const p = post(a.dataset.id); if (!p) return;
       return cohortCloud.call(async () => { await cohortCloud.rpc('post_save', { p_post: p.id, p_on: !p.saved }); p.saved = !p.saved; toast(p.saved ? 'Saved' : 'Removed from saved', 'save'); render(); }); },
     'hide': a => { UI.menu = null; const p = post(a.dataset.id); if (!p) return;
