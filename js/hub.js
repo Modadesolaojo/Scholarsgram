@@ -287,13 +287,27 @@ function validateSub(sub) {
   if (sub.type === 'story' && !F.storyAbout) e.storyAbout = 'Which opportunity is this about?';
   return e;
 }
+/* Keep what the member has typed. Every keystroke is copied into UI.hubDraft and a session backup, so a
+   re-render (returning to the tab, a sign-in refresh) or a reloaded phone tab never shows an empty form. */
+const HUB_BACKUP = 'sg-hub-form';
+function hubBackup() {
+  try { if (UI.hubDraft && !UI.hubDraft.id) sessionStorage.setItem(HUB_BACKUP, JSON.stringify({ type: UI.hubDraft.type, fields: UI.hubDraft.fields })); } catch {}
+}
+function hubBackupClear() { try { sessionStorage.removeItem(HUB_BACKUP); } catch {} }
+function hubBackupGet() { try { return JSON.parse(sessionStorage.getItem(HUB_BACKUP) || 'null'); } catch { return null; } }
+['input', 'change'].forEach(ev => document.addEventListener(ev, e => {
+  if (e.target.closest?.('#hubForm') && UI.hubDraft) { readHubForm(); hubBackup(); }
+}));
 function renderHubSubmit(r) {
   const m = $('#main'), edit = r.q.get('edit');
+  if (UI.hubDraft && $('#hubForm')) { readHubForm(); hubBackup(); }   // pick up anything typed since the last save
   if (!UI.hubDraft || (edit && UI.hubDraft.id !== edit) || (!edit && UI.hubDraft.id && !UI.hubKeep)) {
     const ex = edit && S.hubSubs.find(s => s.id === edit);
     UI.hubDraft = ex ? JSON.parse(JSON.stringify(ex)) : blankSub(r.q.get('type') || 'opportunity');
     if (!ex && r.q.get('cohort')) { const o = S.opps && opp(r.q.get('cohort')); if (o) { UI.hubDraft.fields.opp = o.id; UI.hubDraft.fields.oppType = o.type; } }
     if (!ex && r.q.get('about')) { UI.hubDraft.fields.storyAbout = r.q.get('about'); if (CATS[r.q.get('cat')]) UI.hubDraft.fields.oppType = r.q.get('cat'); const o = S.opps.find(x => normTitle(x.name) === normTitle(r.q.get('about'))); if (o) UI.hubDraft.fields.opp = o.id; }
+    const bk = !ex && !r.q.get('cohort') && !r.q.get('about') ? hubBackupGet() : null;
+    if (bk && bk.fields && SUB_TYPES[bk.type] && (!r.q.get('type') || r.q.get('type') === bk.type)) { UI.hubDraft.type = bk.type; Object.assign(UI.hubDraft.fields, bk.fields); }
     UI.hubPreview = false; UI.hubErr = {};
   }
   UI.hubKeep = false;
@@ -396,7 +410,7 @@ Object.assign(ACTIONS, {
       catch (e) { toast(hubMsg(e), 'alert'); }
       return;
     }
-    const rec = saveHubDraft(null); UI.hubKeep = true; toast(S.account ? 'Draft saved' : 'Draft saved in this browser', 'save'); if (!location.hash.includes('edit=')) { location.hash = '#/hub/submit?edit=' + rec.id; } else render(); },
+    const rec = saveHubDraft(null); hubBackupClear(); UI.hubKeep = true; toast(S.account ? 'Draft saved' : 'Draft saved in this browser', 'save'); if (!location.hash.includes('edit=')) { location.hash = '#/hub/submit?edit=' + rec.id; } else render(); },
   'hub-submit': async () => {
     const g = hubGate(); if (!g.ok) { toast(g.msg, 'lock'); openAccount(g.why === 'signin' ? 'login' : 'account'); return; }
     const errs = validateSub(UI.hubDraft); if (Object.keys(errs).length) { UI.hubErr = errs; UI.hubPreview = false; UI.hubKeep = true; render(); return; }
@@ -404,9 +418,9 @@ Object.assign(ACTIONS, {
       if (UI.hubSending) return; UI.hubSending = true;   // one submit at a time (double taps, slow networks)
       try { await hubCloud.submit(UI.hubDraft); }
       catch (e) { UI.hubSending = false; toast(hubMsg(e), 'alert'); return; }
-      UI.hubSending = false; UI.hubDraft = null; toast('Submitted for review', 'send'); nav('#/hub/mine'); return;
+      UI.hubSending = false; UI.hubDraft = null; hubBackupClear(); toast('Submitted for review', 'send'); nav('#/hub/mine'); return;
     }
-    saveHubDraft('pending'); UI.hubDraft = null; toast('Submitted for review', 'send'); nav('#/hub/mine');
+    saveHubDraft('pending'); UI.hubDraft = null; hubBackupClear(); toast('Submitted for review', 'send'); nav('#/hub/mine');
   },
   'hub-withdraw': async a => {
     if (!CONFIG.demo) {
