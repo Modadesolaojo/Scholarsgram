@@ -16,6 +16,8 @@ for (const dir of ['css', 'js', 'vendor', 'brand/mascot', 'images']) {
     if (fs.statSync(src).isFile()) fs.copyFileSync(src, path.join(out, dir, name));
   }
 }
+// Search Console ownership files (google<hex>.html) are copied to the site root exactly as they are.
+for (const name of fs.readdirSync(root)) if (/^google[0-9a-f]{16}\.html$/.test(name)) fs.copyFileSync(path.join(root, name), path.join(out, name));
 // Only these two public build inputs are read. Missing input disables Auth.
 const authUrl = process.env.SUPABASE_URL || '';
 const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY || '';
