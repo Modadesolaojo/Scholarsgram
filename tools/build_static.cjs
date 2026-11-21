@@ -72,7 +72,7 @@ const shell = (title, desc, urlPath, body) => `<!DOCTYPE html>
   for (const it of items) {
     const slug = slugOf(it), p = '/opportunities/' + slug + '/', kind = it.type === 'event' ? 'Event' : (KIND[it.oppType] || 'Opportunity');
     const when = it.type === 'event' && it.eventAt ? 'Happens ' + dateOf(it.eventAt) : it.deadline ? 'Deadline: ' + dateOf(it.deadline) : 'No closing date listed';
-    const desc = (it.description || (kind + ' by ' + it.org)).replace(/\s+/g, ' ').slice(0, 155);
+    const desc = (it.description || (kind + ' by ' + it.org)).replace(/\s+/g, ' ').replace(/^(.{0,155})(?:\s.*)?$/, (m, g) => g.length < m.length ? g.replace(/[,;:.\-\s]+$/, '') + '…' : m);
     const src = safeUrl(it.sourceUrl), reg = safeUrl(it.regUrl);
     write('opportunities/' + slug + '/index.html', shell(it.title + ' | ScholarsGram', desc, p, `<nav><a href="/opportunities/">All opportunities</a></nav>
 <h1>${esc(it.title)}</h1><p class="meta">${esc(kind)}${it.org ? ' · ' + esc(it.org) : ''}${it.location ? ' · ' + esc(it.location) : ''} · ${esc(when)}</p>
