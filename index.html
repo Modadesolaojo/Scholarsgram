@@ -5,6 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#F8F7F4" />
 <meta name="description" content="ScholarsGram: track applications, find reviewed opportunities, and apply alongside others under a pseudonym." />
+<link rel="canonical" href="https://scholarsgram.vercel.app/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="ScholarsGram" />
+<meta property="og:title" content="ScholarsGram" />
+<meta property="og:description" content="Track your applications, find reviewed scholarships and jobs, and apply alongside others under a pseudonym." />
+<meta property="og:url" content="https://scholarsgram.vercel.app/" />
+<meta property="og:image" content="https://scholarsgram.vercel.app/images/scholarsgram-og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="ScholarsGram" />
+<meta name="twitter:description" content="Track your applications, find reviewed scholarships and jobs, and apply alongside others under a pseudonym." />
+<meta name="twitter:image" content="https://scholarsgram.vercel.app/images/scholarsgram-og.png" />
 <title>ScholarsGram</title>
 <link rel="stylesheet" href="css/styles.css" />
 </head>
@@ -20,14 +33,16 @@
 </header>
 <div class="shell">
   <aside class="left" id="left" aria-label="Section navigation"></aside>
-  <main class="main" id="main" aria-live="polite" tabindex="-1"></main>
+  <main class="main" id="main" aria-live="polite" tabindex="-1"><div id="seo-intro" style="padding:24px;max-width:640px"><h1>ScholarsGram</h1>
+<p>Track your scholarship, admission and job applications in one place, find opportunities that a reviewer has checked, and apply alongside other applicants under a pseudonym. Free to start, and your tracker stays on your device until you choose to sign in.</p>
+<p><a href="/opportunities/">Browse current opportunities</a></p></div></main>
   <aside class="right" id="right" aria-label="Highlights"></aside>
 </div>
 <nav class="bnav glass" id="bnav" aria-label="Primary"></nav>
 <div class="toast-wrap" id="toasts" aria-live="polite"></div>
 <div id="modalRoot"></div>
 <input type="file" id="restoreFile" class="sr" accept="application/json,.json" data-change="restore-file" aria-hidden="true" tabindex="-1">
-<noscript><p style="padding:24px">ScholarsGram needs JavaScript enabled.</p></noscript>
+<noscript><p style="padding:24px">The tracker and community need JavaScript. You can still <a href="/opportunities/">browse current opportunities</a>.</p></noscript>
 <!-- load order matters: classic scripts share one global scope -->
 <script src="config.js"></script>
 <script src="vendor/supabase-2.119.0.js"></script>

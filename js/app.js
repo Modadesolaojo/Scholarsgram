@@ -3,6 +3,7 @@
    ===================================================================== */
 
 function render() {
+  document.getElementById('seo-intro')?.remove();   // crawler-and-slow-phone text from index.html; the app takes over here
   if (!CONFIG.demo) { cohortCloud.syncOwner(); hubCloud.syncOwner(); }
   const r = route();
   const authenticated = SESSION_ROUTING.isAuthenticated();
