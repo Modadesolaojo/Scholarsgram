@@ -63,6 +63,10 @@ async function authRefresh(session) {
   }
   const { data, error } = await AUTH_SERVICE.client.auth.getUser();
   if (revision !== AUTH_SERVICE.revision) return authVerified();
+  // A dropped connection or a server hiccup says nothing about the sign-in itself. Keep the member signed in
+  // and let the next refresh check again; only a definite rejection signs them out.
+  const transient = !!error && (error.name === 'AuthRetryableFetchError' || !error.status || error.status >= 500 || navigator.onLine === false);
+  if (transient && AUTH_SERVICE.user && AUTH_SERVICE.user.id === session.user?.id) return true;
   if (error || !data?.user || data.user.id !== session.user?.id) {
     AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; S.account = null;
     if ((error?.name === 'AuthRetryableFetchError' || navigator.onLine === false) &&
@@ -112,6 +116,22 @@ async function authSignOut() {
   AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; AUTH_SERVICE.pendingSignup = null;
   AUTH_SERVICE.recovery = false; authRecoveryUI(); S.account = null;
   if (typeof trackerCloud !== 'undefined') trackerCloud.hideAccount();
+}
+/* What to tell someone who opened an emailed link. A confirmation link only signs you in on the browser where you
+   signed up (that is how the secure code exchange works); anywhere else the email is still confirmed, so we say so
+   and open the login box instead of leaving a silent, signed-out page. */
+function authLinkNotice(failure, reset) {
+  if (!failure) return reset ? null : { msg: 'Email confirmed. You are signed in.', icon: 'checkCircle' };
+  if (reset) return { msg: 'That reset link did not work. Request a new one.', icon: 'alert', mode: 'forgot' };
+  if (/code verifier|code_verifier|verifier/i.test(failure)) return { msg: 'Your email is confirmed. Log in to continue.', icon: 'checkCircle', mode: 'login' };
+  if (/expired|otp_expired|invalid|access_denied/i.test(failure)) return { msg: 'That link has expired or was already used. Log in, or request a new verification email from the sign-up screen.', icon: 'alert', mode: 'login' };
+  return { msg: 'We could not finish signing you in from that link. Please log in.', icon: 'alert', mode: 'login' };
+}
+function authShowNotice() {
+  const n = AUTH_SERVICE.notice; AUTH_SERVICE.notice = null;
+  if (!n) return;
+  toast(n.msg, n.icon);
+  if (n.mode && !authVerified()) openAccount(n.mode);
 }
 async function authBoot() {
   if (CONFIG.demo) { AUTH_SERVICE.ready = true; return; }
@@ -166,14 +186,19 @@ async function authBoot() {
     // Own the exchange so SDK auto-detection cannot consume the same code twice.
     const callback = new URL(location.href);
     const code = callback.searchParams.get('code');
-    if (code) {
-      try {
-        const { error } = await AUTH_SERVICE.client.auth.exchangeCodeForSession(code);
-        if (error) { AUTH_SERVICE.recovery = false; authRecoveryUI(); throw error; }
-      } finally {
-        callback.searchParams.delete('code');
-        history.replaceState(null, '', callback.pathname + callback.search + location.hash);
+    const linkError = callback.searchParams.get('error_code') || callback.searchParams.get('error');
+    const reset = location.hash === AUTH_RECOVERY_ROUTE;
+    if (code || linkError) {
+      let failure = linkError || '';
+      if (code) {
+        try {
+          const { error } = await AUTH_SERVICE.client.auth.exchangeCodeForSession(code);
+          if (error) { AUTH_SERVICE.recovery = false; authRecoveryUI(); failure = error.message || 'failed'; }
+        } catch (e) { failure = e?.message || 'failed'; }
       }
+      ['code', 'error', 'error_code', 'error_description'].forEach(k => callback.searchParams.delete(k));
+      history.replaceState(null, '', callback.pathname + callback.search + location.hash);
+      AUTH_SERVICE.notice = authLinkNotice(failure, reset);
     }
     const { data, error } = await AUTH_SERVICE.client.auth.getSession();
     if (!error) await authRefresh(data?.session);
@@ -181,7 +206,7 @@ async function authBoot() {
     authResumeRecovery();
   } catch {
     AUTH_SERVICE.user = null; AUTH_SERVICE.profile = null; S.account = null;
-  } finally { AUTH_SERVICE.ready = true; if (typeof trackerCloud !== 'undefined') trackerCloud.sessionChanged(); }
+  } finally { AUTH_SERVICE.ready = true; if (typeof trackerCloud !== 'undefined') trackerCloud.sessionChanged(); if (AUTH_SERVICE.notice) setTimeout(authShowNotice, 700); }
 }
 if (!CONFIG.demo) {
   FORMS['auth-login'] = f => authSubmit(f, async () => {
