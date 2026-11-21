@@ -14,6 +14,10 @@ const LIBS = {
 const IMPORT_MAX_ROWS = 500, IMPORT_MAX_BYTES = 10 * 1024 * 1024;
 const IMP_FIELDS = [['title', 'Title'], ['org', 'Organisation'], ['deadline', 'Deadline'], ['url', 'Link'], ['category', 'Category'], ['location', 'Location'], ['notes', 'Notes'], ['cycleYear', 'Cycle year'], ['attempt', 'Attempt'], ['', 'Ignore']];
 const loadedLibs = {};
+/* The same importer also feeds the Hub submit page (target 'hub'): rows become drafts instead of tracker applications. */
+const impHub = () => UI.imp?.target === 'hub';
+const HUB_IMPORT_MAX = 50, impMax = () => impHub() ? HUB_IMPORT_MAX : IMPORT_MAX_ROWS;
+const impFields = () => impHub() ? IMP_FIELDS.filter(f => !['cycleYear', 'attempt'].includes(f[0])).map(f => f[0] === 'notes' ? ['notes', 'Description'] : f) : IMP_FIELDS;
 function loadScript(src, globalName) {
   if (window[globalName]) return Promise.resolve(window[globalName]);
   if (loadedLibs[src]) return loadedLibs[src];
@@ -164,8 +168,8 @@ function hubMatch(title) {
   return null;
 }
 function buildItems() {
-  const I_ = UI.imp, existing = new Set(S.apps.map(a => keyOf(a.title, a.org))), seen = new Set();
-  I_.items = I_.rows.slice(0, IMPORT_MAX_ROWS).map((r, idx) => {
+  const I_ = UI.imp, existing = new Set(impHub() ? [...mySubs().map(x => keyOf(x.fields.title, x.fields.org)), ...hubPublished().map(x => keyOf(x.title, x.org))] : S.apps.map(a => keyOf(a.title, a.org))), seen = new Set();
+  I_.items = I_.rows.slice(0, impHub() ? HUB_IMPORT_MAX : IMPORT_MAX_ROWS).map((r, idx) => {
     const g = f => { const i = I_.map.indexOf(f); return i < 0 ? '' : String(r[i] ?? '').trim(); };
     const title = g('title').slice(0, 120), org = g('org').slice(0, 120), rawDate = g('deadline'), dt = parseDateLoose(rawDate);
     const url = (g('url').match(URL_RX) || [''])[0], category = CAT_WORD(g('category')) || guessCategory(title + ' ' + org + ' ' + g('notes'));
@@ -173,10 +177,11 @@ function buildItems() {
     const cycleYear = g('cycleYear') ? +g('cycleYear') : undefined, attempt = g('attempt') ? +g('attempt') : undefined;
     return { cycleYear: Number.isInteger(cycleYear) ? cycleYear : undefined, attempt: Number.isInteger(attempt) && attempt >= 1 && attempt <= 10 ? attempt : undefined, i: idx, on: !!title && !dup, title, org, category, deadline: dt ? dt.ts : null, rawDate, dateFlag: rawDate && (!dt || !dt.sure), url, location: g('location').slice(0, 80), notes: g('notes').slice(0, 2000), dup, match: title ? hubMatch(title) : null };
   }).filter(x => x.title || x.org);
+  if (impHub()) I_.items.forEach(x => { if (x.match?.hubId) { x.dup = true; x.on = false; } });
 }
 
 /* ---------- import modal ---------- */
-function importListModal() { UI.imp = { step: 'source', err: '' }; drawImport(); }
+function importListModal(target) { UI.imp = { step: 'source', err: '', target: target || 'tracker' }; drawImport(); }
 function drawImport() {
   const I_ = UI.imp, steps = [['source', 'Add your list'], ['map', 'Match columns'], ['review', 'Review'], ['done', 'Done']];
   const cur = steps.findIndex(s => s[0] === I_.step);
@@ -184,7 +189,7 @@ function drawImport() {
   let body = '', foot = '';
   if (I_.step === 'source') {
     body = `${I_.busy ? loaderHTML('Reading your list…') : `
-      <label class="drop-zone imp-drop" data-impdrop="">${I.upload}<span><b>Choose a file</b> or drop it here</span><span class="sub">CSV, Excel (.xlsx, .xls), PDF or .txt · up to 10 MB · ${IMPORT_MAX_ROWS} rows</span>
+      <label class="drop-zone imp-drop" data-impdrop="">${I.upload}<span><b>Choose a file</b> or drop it here</span><span class="sub">CSV, Excel (.xlsx, .xls), PDF or .txt · up to 10 MB · ${impMax()} rows</span>
         <input type="file" class="sr" accept=".csv,.tsv,.txt,.xlsx,.xls,.pdf,text/csv,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" data-change="imp-file"></label>
       <div class="imp-or"><span>or paste it</span></div>
       <textarea id="impPaste" class="field" rows="6" placeholder="One opportunity per line, or rows copied from a spreadsheet.&#10;Chevening Scholarship, UK Government, 5 Nov 2026, https://chevening.org&#10;MSc Data Science – University of Lagos – 30/01/2027"></textarea>`}
@@ -193,12 +198,12 @@ function drawImport() {
     foot = `<button type="button" class="btn btn-ghost" data-action="close">Cancel</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-action="imp-paste" ${I_.busy ? 'disabled' : ''}>Continue${I.chev}</button>`;
   } else if (I_.step === 'map') {
     const preview = I_.rows.slice(0, 4);
-    body = `<p class="sub" style="margin:0 0 12px;font-size:14px">${I_.rows.length > IMPORT_MAX_ROWS ? `<b class="due over">Only the first ${IMPORT_MAX_ROWS} of ${I_.rows.length} rows will be imported.</b> ` : `Found <b>${I_.rows.length}</b> row${I_.rows.length === 1 ? '' : 's'}${I_.source ? ' in ' + esc(I_.source) : ''}. `}Check what each column means. We guessed from the headers and contents.</p>
+    body = `<p class="sub" style="margin:0 0 12px;font-size:14px">${I_.rows.length > impMax() ? `<b class="due over">Only the first ${impMax()} of ${I_.rows.length} rows will be imported.</b> ` : `Found <b>${I_.rows.length}</b> row${I_.rows.length === 1 ? '' : 's'}${I_.source ? ' in ' + esc(I_.source) : ''}. `}Check what each column means. We guessed from the headers and contents.</p>
       <div class="imp-map">${I_.headers.map((h, i) => `<div class="imp-col"><label class="lbl" for="impm${i}">${esc(h)}</label>
-        <select id="impm${i}" class="field" data-change="imp-map" data-i="${i}">${IMP_FIELDS.map(([f, l]) => `<option value="${f}" ${I_.map[i] === f ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <select id="impm${i}" class="field" data-change="imp-map" data-i="${i}">${impFields().map(([f, l]) => `<option value="${f}" ${I_.map[i] === f ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <div class="imp-sample">${preview.map(r => `<div>${esc(String(r[i] ?? '').slice(0, 60)) || '<span class="faint">empty</span>'}</div>`).join('')}</div></div>`).join('')}</div>
       <div class="err" id="impErr" role="alert">${esc(I_.err || '')}</div>`;
-    foot = `<button type="button" class="btn btn-ghost" data-action="imp-back" data-to="source">${I.back}Back</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-action="imp-review">Review ${Math.min(I_.rows.length, IMPORT_MAX_ROWS)} rows${I.chev}</button>`;
+    foot = `<button type="button" class="btn btn-ghost" data-action="imp-back" data-to="source">${I.back}Back</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-action="imp-review">Review ${Math.min(I_.rows.length, impMax())} rows${I.chev}</button>`;
   } else if (I_.step === 'review') {
     const L = I_.items, on = L.filter(x => x.on).length, dups = L.filter(x => x.dup).length, flags = L.filter(x => x.dateFlag).length, hubs = L.filter(x => x.match).length;
     body = `<div class="imp-sum"><span><b>${on}</b> selected</span>${dups ? `<span class="tag c-rose">${dups} duplicate${dups > 1 ? 's' : ''}</span>` : ''}${flags ? `<span class="tag c-gold">${flags} date${flags > 1 ? 's' : ''} to check</span>` : ''}${hubs ? `<span class="tag c-sun">${hubs} match${hubs > 1 ? 'es' : ''} in the Hub</span>` : ''}
@@ -208,7 +213,7 @@ function drawImport() {
         ${L.map(x => `<div class="imp-tr ${x.on ? '' : 'off'}" role="row" data-row="${x.i}">
           <span><input type="checkbox" data-change="imp-on" data-i="${x.i}" ${x.on ? 'checked' : ''} aria-label="Import ${esc(x.title)}"></span>
           <span><input class="field" value="${esc(x.title)}" data-input="imp-cell" data-i="${x.i}" data-f="title" aria-label="Title">
-            <span class="imp-badges">${x.dup ? `<span class="tag c-rose">Duplicate</span>` : ''}${x.match ? `<button type="button" class="tag c-sun imp-hub" data-action="imp-hub" data-i="${x.i}" title="Use the link and deadline from the Hub">${I.hub}${x.matchUsed ? 'Linked to Hub' : 'Matches Hub · use details'}</button>` : ''}</span></span>
+            <span class="imp-badges">${x.dup ? `<span class="tag c-rose">Duplicate</span>` : ''}${x.match && !impHub() ? `<button type="button" class="tag c-sun imp-hub" data-action="imp-hub" data-i="${x.i}" title="Use the link and deadline from the Hub">${I.hub}${x.matchUsed ? 'Linked to Hub' : 'Matches Hub · use details'}</button>` : ''}</span></span>
           <span><input class="field" value="${esc(x.org)}" data-input="imp-cell" data-i="${x.i}" data-f="org" aria-label="Organisation"></span>
           <span><select class="field" data-change="imp-cell" data-i="${x.i}" data-f="category" aria-label="Category">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${x.category === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></span>
           <span><input class="field ${x.dateFlag ? 'flag' : ''}" type="date" value="${toDateInput(x.deadline)}" data-change="imp-cell" data-i="${x.i}" data-f="deadline" aria-label="Deadline">${x.dateFlag ? `<span class="imp-flag" title="We read '${esc(x.rawDate)}'. Check the day and month.">Check: "${esc(x.rawDate.slice(0, 18))}"</span>` : ''}</span>
@@ -217,13 +222,16 @@ function drawImport() {
     foot = `<button type="button" class="btn btn-ghost" data-action="imp-back" data-to="map">${I.back}Back</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-action="imp-go" ${on ? '' : 'disabled'}>${I.importI}Import ${on}</button>`;
   } else {
     const r = I_.result;
-    body = `<div class="imp-done">${mascotSVG({ size: 88, mood: 'happy' })}<h3>Imported ${r.made} application${r.made === 1 ? '' : 's'}</h3>
+    if (impHub()) body = `<div class="imp-done">${mascotSVG({ size: 88, mood: 'happy' })}<h3>Added ${r.made} draft${r.made === 1 ? '' : 's'}</h3>
+      <p class="sub">${[r.skippedDup ? `${r.skippedDup} duplicate${r.skippedDup > 1 ? 's' : ''} skipped` : '', r.noDeadline ? `${r.noDeadline} without a deadline` : ''].filter(Boolean).join(' · ') || 'All set.'}</p>
+      <p class="sub">Nothing is submitted yet. Open each draft from Your submissions, ${r.noDesc ? `add a description (${r.noDesc} need${r.noDesc === 1 ? 's' : ''} one), ` : ''}check the details and send it for review.</p></div>`;
+    else body = `<div class="imp-done">${mascotSVG({ size: 88, mood: 'happy' })}<h3>Imported ${r.made} application${r.made === 1 ? '' : 's'}</h3>
       <p class="sub">${[r.skippedDup ? `${r.skippedDup} duplicate${r.skippedDup > 1 ? 's' : ''} skipped` : '', r.noDeadline ? `${r.noDeadline} without a deadline` : '', r.linked ? `${r.linked} linked to the Hub` : ''].filter(Boolean).join(' · ') || 'All set.'}</p>
       <p class="sub">Each one starts in Planning with a checklist, sorted by deadline.</p></div>`;
-    foot = `<button type="button" class="btn btn-ghost" data-action="imp-undo">${I.undo}Undo import</button><span class="spacer"></span><button type="button" class="btn btn-primary" data-action="close">Done</button>`;
+    foot = `<button type="button" class="btn btn-ghost" data-action="imp-undo">${I.undo}Undo import</button><span class="spacer"></span>${impHub() ? `<a class="btn btn-primary" href="#/hub/mine" data-action="close">View drafts</a>` : `<button type="button" class="btn btn-primary" data-action="close">Done</button>`}`;
   }
   modal(`<div class="modal imp ${I_.step === 'review' || I_.step === 'map' ? 'wide-x' : ''}" role="dialog" aria-modal="true" aria-labelledby="impT">
-    <div class="m-head"><h3 id="impT">Import a list</h3>${xBtn}</div><div class="m-body">${stepper}${body}</div><div class="m-foot">${foot}</div></div>`);
+    <div class="m-head"><h3 id="impT">${impHub() ? 'Import opportunities' : 'Import a list'}</h3>${xBtn}</div><div class="m-body">${stepper}${body}</div><div class="m-foot">${foot}</div></div>`);
 }
 async function impFromFile(file) {
   if (!file) return;
@@ -245,13 +253,19 @@ Object.assign(ACTIONS, {
   'imp-hub': a => { const x = UI.imp.items.find(r => r.i === +a.dataset.i); if (!x?.match) return; x.matchUsed = true; if (x.match.url && !x.url) x.url = x.match.url; if (x.match.deadline) { x.deadline = x.match.deadline; x.dateFlag = false; } drawImport(); },
   'imp-go': () => {
     const I_ = UI.imp, batch = 'imp-' + uid(), pick = I_.items.filter(x => x.on && x.title.trim().length >= 2);
+    if (impHub()) {   // Hub: each row becomes a draft the member finishes and submits for review
+      const made = hubImportDrafts(pick, batch);
+      I_.result = { made: made.length, batch, skippedDup: I_.items.filter(x => x.dup && !x.on).length, noDeadline: made.filter(r => !r.fields.deadline).length, noDesc: made.filter(r => (r.fields.description || '').length < 30).length };
+      I_.step = 'done'; drawImport(); render(); return;
+    }
     const made = pick.map(x => { const a = trApi.save({ cycleYear: x.cycleYear, attempt: x.attempt, title: x.title.trim(), org: x.org.trim(), category: x.category, status: 'planning', priority: 2, deadline: x.deadline, location: x.location, url: isUrl(x.url) ? x.url : '', notes: x.notes,
       importBatch: batch, hubId: x.matchUsed ? x.match.hubId : null, cohortId: x.match?.cohortId || null }); generatePipeline(a); return a; });
     S.importBatches.unshift({ id: batch, at: now(), count: made.length, source: I_.source }); persist();
     I_.result = { made: made.length, batch, skippedDup: I_.items.filter(x => x.dup && !x.on).length, noDeadline: made.filter(a => !a.deadline).length, linked: made.filter(a => a.hubId).length };
     I_.step = 'done'; drawImport(); S.tr.sort = 'deadline'; render();
   },
-  'imp-undo': () => { const b = UI.imp.result?.batch; if (!b) return; const n = S.apps.filter(a => a.importBatch === b).length; S.apps = S.apps.filter(a => a.importBatch !== b); clearInvalidTrackerLinks();
+  'imp-undo': () => { const b = UI.imp.result?.batch; if (!b) return;
+    if (impHub()) { const n = S.hubSubs.filter(r => r.importBatch === b && r.status === 'draft').length; S.hubSubs = S.hubSubs.filter(r => !(r.importBatch === b && r.status === 'draft')); persist(); closeModal(); toast(`Removed ${n} imported draft${n === 1 ? '' : 's'}`, 'undo'); render(); return; } const n = S.apps.filter(a => a.importBatch === b).length; S.apps = S.apps.filter(a => a.importBatch !== b); clearInvalidTrackerLinks();
     S.importBatches = S.importBatches.filter(x => x.id !== b); const saved = persist(true); closeModal(); if (saved) toast(`Removed ${n} imported application${n === 1 ? '' : 's'}`, 'undo'); render(); }
 });
 Object.assign(CHANGES, {

@@ -287,6 +287,16 @@ function validateSub(sub) {
   if (sub.type === 'story' && !F.storyAbout) e.storyAbout = 'Which opportunity is this about?';
   return e;
 }
+/* Rows from the Import tool become local drafts (same shape saveHubDraft makes). */
+function hubImportDrafts(items, batch) {
+  const owner = CONFIG.demo && S.account ? S.account.id : 'guest';
+  return items.map(x => {
+    const rec = { id: 'sub-' + uid(), owner, type: 'opportunity', status: 'draft', importBatch: batch, createdAt: now(), updatedAt: now(), notes: [], history: [], submitter: 'Member #' + (1000 + hue(owner) % 9000),
+      fields: { ...blankSub('opportunity').fields, title: x.title.trim().slice(0, 120), org: (x.org || '').trim().slice(0, 120), location: (x.location || '').trim().slice(0, 80), description: (x.notes || '').trim().slice(0, 2000),
+        deadline: x.deadline || null, sourceUrl: isUrl(x.url) ? x.url.slice(0, 400) : '', oppType: CATS[x.category] ? x.category : 'general' } };
+    S.hubSubs.unshift(rec); return rec;
+  });
+}
 /* Keep what the member has typed. Every keystroke is copied into UI.hubDraft and a session backup, so a
    re-render (returning to the tab, a sign-in refresh) or a reloaded phone tab never shows an empty form. */
 const HUB_BACKUP = 'sg-hub-form';
@@ -335,6 +345,7 @@ function renderHubSubmit(r) {
   const lastNote = sub.notes && sub.notes.length ? sub.notes[sub.notes.length - 1] : null;
   m.innerHTML = hubTabs(r) + head + `
     ${lastNote && sub.status === 'changes_requested' ? `<div class="review-note" style="margin:0 0 16px"><b>Reviewer note</b>${esc(lastNote.text)}</div>` : ''}
+    ${sub.type !== 'story' && !sub.id ? `<div class="row hub-import" style="margin:0 0 12px"><button type="button" class="btn btn-ghost btn-sm" data-action="hub-import">${I.upload}Import from a list</button><span class="sub">Excel, CSV, PDF or pasted text. Each row becomes a draft.</span></div>` : ''}
     <form id="hubForm" class="card" style="padding:20px" novalidate>
       <span class="lbl" style="margin-top:0">What are you sharing?</span>
       <div class="type-cards" role="radiogroup">${types.map(([k, v]) => `<button type="button" role="radio" aria-checked="${sub.type === k}" class="type-card ${v.c} ${sub.type === k ? 'on' : ''}" data-action="hub-type" data-t="${k}" ${sub.id && sub.status !== 'draft' ? 'disabled' : ''}>${I[v.icon]}<b>${v.label}</b><span>${v.blurb}</span></button>`).join('')}</div>
@@ -397,6 +408,7 @@ function saveHubDraft(statusAfter) {
   persist(); return rec;
 }
 Object.assign(ACTIONS, {
+  'hub-import': () => importListModal('hub'),
   'hub-tab': a => { UI.hubTab = a.dataset.t; render(); },
   'hub-type': a => { readHubForm(); UI.hubDraft.type = a.dataset.t; UI.hubErr = {}; UI.hubKeep = true; render(); },
   'hub-preview': () => { readHubForm(); UI.hubErr = validateSub(UI.hubDraft); UI.hubKeep = true;
