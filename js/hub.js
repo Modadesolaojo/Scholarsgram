@@ -246,12 +246,41 @@ function renderHubItem(r) {
       <div class="hd-links">
         ${it.regUrl ? `<a class="btn btn-primary" href="${esc(it.regUrl)}" target="_blank" rel="noopener noreferrer">${I.ext}${it.type === 'event' ? 'Register' : 'Apply'}</a>` : ''}
         ${it.sourceUrl ? `<a class="btn btn-ghost" href="${esc(it.sourceUrl)}" target="_blank" rel="noopener noreferrer">${I.link}Source</a>` : ''}
+        ${it.type === 'opportunity' || it.type === 'event' ? `<button type="button" class="btn btn-ghost" data-action="hub-share" data-id="${esc(it.id)}">${I.send}Share</button>` : ''}
         ${it.type === 'opportunity' || it.type === 'event' ? (track ? `<a class="btn btn-ghost" href="#/tracker/app/${track.id}">${I.check}Open in tracker</a>` : `<button type="button" class="btn btn-ghost" data-action="hub-track" data-id="${it.id}">${I.plus}Add to tracker</button>`) : ''}
         ${o ? `<a class="btn btn-ghost" href="#/cohorts/c/${o.id}">${I.cohorts}Open cohort</a>` : ''}
       </div>
       <p class="note" style="margin-top:20px">${I.shield}<span>Reviewed by ScholarsGram before publishing. Always confirm details on the organiser's own site, and never pay anyone for a "guaranteed" place.</span></p>
     </article>`;
 }
+
+/* ----- share ----- */
+/* Same slug rule as tools/seo_pages.cjs, so the link points at the page that carries the preview picture and text. */
+const oppSlug = it => (String(it.title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70) || 'opportunity') + '-' + String(it.id).slice(0, 8);
+const oppShareUrl = it => ((CONFIG.support && CONFIG.support.siteUrl) || location.origin).replace(/\/+$/, '') + '/opportunities/' + oppSlug(it) + '/';
+const oppShareText = it => `${it.title}${it.org ? ' at ' + it.org : ''}${it.deadline ? ' · deadline ' + fmtDate(it.deadline) : ''}`;
+function hubShareModal(it) {
+  const url = oppShareUrl(it), text = oppShareText(it), u = encodeURIComponent(url), t = encodeURIComponent(text);
+  modal(`<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="shT">
+    <div class="m-head"><h3 id="shT">Share this ${it.type === 'event' ? 'event' : 'opportunity'}</h3><button type="button" class="icon-btn" data-action="close" aria-label="Close">${I.x}</button></div>
+    <div class="m-body">
+      <p class="sub" style="margin:0 0 12px">${esc(text)}</p>
+      <div class="row" style="gap:8px">
+        <a class="btn btn-primary" href="https://wa.me/?text=${encodeURIComponent(text + '\n' + url)}" target="_blank" rel="noopener noreferrer">${I.msg}WhatsApp</a>
+        <a class="btn btn-ghost" href="https://www.linkedin.com/sharing/share-offsite/?url=${u}" target="_blank" rel="noopener noreferrer">${I.ext}LinkedIn</a>
+        <a class="btn btn-ghost" href="https://twitter.com/intent/tweet?text=${t}&url=${u}" target="_blank" rel="noopener noreferrer">${I.ext}X</a>
+        <button type="button" class="btn btn-ghost" data-action="hub-share-copy" data-url="${esc(url)}">${I.copy}Copy link</button>
+        ${navigator.share ? `<button type="button" class="btn btn-ghost" data-action="hub-share-native" data-id="${esc(it.id)}">${I.send}More</button>` : ''}
+      </div>
+      <input class="field" id="hubShareUrl" readonly value="${esc(url)}" aria-label="Link to share" style="margin-top:12px;font-size:13px">
+    </div></div>`);
+}
+Object.assign(ACTIONS, {
+  'hub-share': a => { const it = S.hubItems.find(x => x.id === a.dataset.id); if (it) hubShareModal(it); },
+  'hub-share-copy': a => { const url = a.dataset.url;
+    (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast('Link copied', 'link'), () => { const x = $('#hubShareUrl'); if (x) { x.focus(); x.select(); } toast('Select the link to copy it', 'copy'); }); },
+  'hub-share-native': a => { const it = S.hubItems.find(x => x.id === a.dataset.id); if (it) navigator.share({ title: it.title, text: oppShareText(it), url: oppShareUrl(it) }).catch(() => {}); }
+});
 
 /* ----- submit ----- */
 const blankSub = (type = 'opportunity') => ({ id: null, type, fields: { title: '', description: '', org: '', location: '', deadline: null, eventAt: null, live: false, sourceUrl: '', regUrl: '', oppType: 'scholarship', opp: '', storyAbout: '', year: String(new Date().getFullYear()),

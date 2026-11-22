@@ -2,5 +2,9 @@
   "framework": null,
   "installCommand": "",
   "buildCommand": "node tools/build_static.cjs",
-  "outputDirectory": "dist/site"
+  "outputDirectory": "dist/site",
+  "rewrites": [
+    { "source": "/opportunities/:slug", "destination": "/api/opportunity?slug=:slug" },
+    { "source": "/opportunities/:slug/", "destination": "/api/opportunity?slug=:slug" }
+  ]
 }
