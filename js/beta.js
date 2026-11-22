@@ -213,7 +213,7 @@ function libMine() {
       <p class="note">${I.lock}<span>Turning off either permission takes effect straight away. Withdrawing training permission removes the document from future training sets.</span></p></div></div>`);
 }
 function libAddModal() {
-  const d = UI.libDraft || (UI.libDraft = { type: 'Essay', application: '', category: 'scholarship', year: String(new Date().getFullYear()), outcome: 'accepted', interview: false, notes: '', text: '', fileName: '', redacted: false, a: false, b: false });
+  const d = UI.libDraft || (UI.libDraft = { type: 'Essay', application: '', category: 'scholarship', year: String(new Date().getFullYear()), outcome: 'accepted', interview: false, notes: '', text: '', fileName: '', own: false, redacted: false, a: false, b: false });
   const pv = d.text ? piiPreview(d.text) : null;
   modal(`<form class="modal wide" data-form="lib-add" role="dialog" aria-modal="true" aria-labelledby="laT"><div class="m-head"><h3 id="laT">Contribute a document ${betaTag('library')}</h3>${xBtn}</div>
     <div class="m-body">${UI.libBusy ? loaderHTML('Reading your document…') : `
@@ -232,6 +232,7 @@ function libAddModal() {
         <div style="display:flex;align-items:flex-end;padding-bottom:10px"><label class="toggle"><input type="checkbox" name="interview" ${d.interview ? 'checked' : ''}> There was an interview</label></div>
         <div class="full"><label class="lbl" for="laNotes">Notes <span class="opt">what worked, what they asked</span></label><textarea id="laNotes" class="field" name="notes" rows="3" maxlength="1200">${esc(d.notes)}</textarea></div></div>
       <div class="lib-consents">
+        <label class="toggle consent"><input type="checkbox" name="own" ${d.own ? 'checked' : ''}> <span><b>This is my own work, or I have permission to share it.</b> I am not sharing someone else's CV, essay or documents without their consent.</span></label>
         <label class="toggle consent"><input type="checkbox" name="redacted" ${d.redacted ? 'checked' : ''}> <span><b>I removed my private information</b> (name, email, phone, address, links, referees' names).</span></label>
         <div class="mini-label" style="margin-top:12px">Permissions <span class="faint" style="font-weight:400">choose one or both, change any time</span></div>
         <label class="toggle consent"><input type="checkbox" name="a" ${d.a ? 'checked' : ''}> <span>(a) Show this document in the Library so others can learn from it.</span></label>
@@ -241,24 +242,25 @@ function libAddModal() {
 }
 const readLibForm = f => { const d = UI.libDraft, g = n => f.querySelector(`[name="${n}"]`);
   ['type', 'application', 'category', 'year', 'outcome', 'notes'].forEach(k => { if (g(k)) d[k] = g(k).value.trim(); }); if (g('text')) d.text = g('text').value;
-  ['interview', 'redacted', 'a', 'b'].forEach(k => { if (g(k)) d[k] = g(k).checked; }); };
+  ['interview', 'own', 'redacted', 'a', 'b'].forEach(k => { if (g(k)) d[k] = g(k).checked; }); };
 FORMS['lib-add'] = f => {
   readLibForm(f); const d = UI.libDraft, err = m => { UI.libErr = m; $('#laErr').textContent = m; };
   if (!d.text.trim()) return err('Add a file first.');
   if (d.application.length < 3) return err('Which application was this for?');
   if (!/^\d{4}$/.test(d.year)) return err('Add the year, e.g. 2026.');
+  if (!d.own) return err('Please confirm this is your own work, or that you have permission to share it.');
   if (!d.redacted) return err('Please confirm you removed your private information.');
   if (!d.a && !d.b) return err('Choose at least one permission, (a) or (b).');
   if (!CONFIG.demo) {
     const btn = f.querySelector('[type="submit"]'); btn.disabled = true;
     hubCloud.rpc('library_submit', { p_type: d.type, p_application: d.application, p_category: d.category, p_year: +d.year, p_outcome: d.outcome, p_interview: d.interview, p_notes: d.notes || null,
-      p_text: d.text.trim(), p_file_name: d.fileName || null, p_redacted: true, p_show: d.a, p_train: d.b })
+      p_text: d.text.trim(), p_file_name: d.fileName || null, p_redacted: true, p_show: d.a, p_train: d.b, p_own: true })
       .then(() => { UI.libDraft = null; UI.libErr = ''; closeModal(); toast('Submitted for review. Thank you.', 'send'); return libCloud.load(true); })
       .catch(e => { btn.disabled = false; err(hubMsg(e)); });
     return;
   }
   S.library.unshift({ id: 'lib-' + uid(), owner: S.account.id, type: d.type, application: d.application, category: d.category, year: d.year, outcome: d.outcome, interview: d.interview, notes: d.notes, text: d.text.trim(), fileName: d.fileName,
-    status: 'pending', showInLibrary: d.a, trainAI: d.b, consentA: d.a ? now() : null, consentB: d.b ? now() : null, createdAt: now(), reports: 0 });
+    status: 'pending', showInLibrary: d.a, trainAI: d.b, consentA: d.a ? now() : null, consentB: d.b ? now() : null, attestedAt: now(), createdAt: now(), reports: 0 });
   UI.libDraft = null; UI.libErr = ''; persist(); closeModal(); toast('Submitted for review. Thank you.', 'send');      // production: upload redacted text to private bucket "library"
 };
 async function libFile(file) {
