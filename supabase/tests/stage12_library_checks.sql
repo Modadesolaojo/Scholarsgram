@@ -15,15 +15,16 @@ begin
   reset role;
   perform set_config('request.jwt.claims', json_build_object('sub',n,'role','authenticated')::text, true); set local role authenticated;
   begin perform public.library_list(); raise exception 'FAIL non-beta list'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; rep := rep || E'PASS members outside the beta cannot read\n'; end;
-  begin perform public.library_submit('CV','Test app',null,2026,'offer',false,null,txt,null,true,true,false); raise exception 'FAIL non-beta submit'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; rep := rep || E'PASS non-beta cannot contribute\n'; end;
+  begin perform public.library_submit('CV','Test app',null,2026,'offer',false,null,txt,null,true,true,false,true); raise exception 'FAIL non-beta submit'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; rep := rep || E'PASS non-beta cannot contribute\n'; end;
   reset role;
   -- contributor submits
   perform set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true); set local role authenticated;
-  begin perform public.library_submit('CV','Test app',null,2026,'offer',false,null,'short',null,true,true,false); raise exception 'FAIL short'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; rep := rep || E'PASS too-short document refused\n'; end;
-  begin perform public.library_submit('CV','Test app',null,2026,'offer',false,null,txt,null,false,true,false); raise exception 'FAIL not redacted'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; rep := rep || E'PASS redaction confirmation required\n'; end;
-  begin perform public.library_submit('CV','Test app',null,2026,'offer',false,null,txt,null,true,false,false); raise exception 'FAIL no permission'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; rep := rep || E'PASS at least one permission required\n'; end;
-  did := public.library_submit('Essay','Mock Scholarship','scholarship',2026,'accepted',true,'Notes here', txt || ' Contact me at someone@example.com', 'x.txt', true, true, true);
-  did2 := public.library_submit('CV','Mock Job','job',2026,'rejected',false,null, txt, null, true, true, false);
+  begin perform public.library_submit('CV','Test app',null,2026,'offer',false,null,'short',null,true,true,false,true); raise exception 'FAIL short'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; rep := rep || E'PASS too-short document refused\n'; end;
+  begin perform public.library_submit('CV','Test app',null,2026,'offer',false,null,txt,null,false,true,false,true); raise exception 'FAIL not redacted'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; rep := rep || E'PASS redaction confirmation required\n'; end;
+  begin perform public.library_submit('CV','Test app',null,2026,'offer',false,null,txt,null,true,true,false,false); raise exception 'FAIL not attested'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; rep := rep || E'PASS ownership confirmation required\n'; end;
+  begin perform public.library_submit('CV','Test app',null,2026,'offer',false,null,txt,null,true,false,false,true); raise exception 'FAIL no permission'; exception when others then if sqlerrm like 'FAIL%' then raise; end if; rep := rep || E'PASS at least one permission required\n'; end;
+  did := public.library_submit('Essay','Mock Scholarship','scholarship',2026,'accepted',true,'Notes here', txt || ' Contact me at someone@example.com', 'x.txt', true, true, true,true);
+  did2 := public.library_submit('CV','Mock Job','job',2026,'rejected',false,null, txt, null, true, true, false,true);
   j := public.library_list();
   if jsonb_array_length(j) <> 0 then raise exception 'FAIL pending doc visible %', j; end if;
   rep := rep || E'PASS pending documents are not visible to readers\n';
