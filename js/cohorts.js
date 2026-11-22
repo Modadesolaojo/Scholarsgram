@@ -541,9 +541,9 @@ function renderCohorts(r) {
     const o = opp(p.cohort), ms = myStage(o.id);
     const typing = UI.typing && UI.typing.postId === p.id ? `<div class="typing">${avatar(UI.typing.alias, 'sm')}<b>${esc(UI.typing.alias)}</b> is replying <span class="dots"><span></span><span></span><span></span></span></div>` : '';
     m.innerHTML = cohortsTabs(r) + `<button type="button" class="back" data-action="back">${I.back}Back</button>` + postHTML(p, true) +
-      (ms !== null ? `<form class="card c-compose" data-form="comment"><div style="display:flex;gap:10px">${avatar(S.me.alias, 'sm')}<textarea id="cBox" placeholder="Reply as ${esc(S.me.alias)} · ${stageName(o, ms)}" maxlength="2000" rows="2" aria-label="Comment"></textarea></div>
-        <div class="row-end"><span class="hint hide-xs">Ctrl or Cmd + Enter to send</span><button class="btn btn-primary btn-sm" type="submit">Comment</button></div></form>`
-        : `<div class="card c-compose row"><span class="sub" style="flex:1">Join <b>${esc(o.name)}</b> to comment.</span><a class="btn btn-primary btn-sm" href="#/cohorts/c/${o.id}">Go to cohort</a></div>`) +
+      `<form class="card c-compose" data-form="comment"><div style="display:flex;gap:10px">${avatar(S.me.alias, 'sm')}<textarea id="cBox" placeholder="Reply as ${esc(S.me.alias)}${ms !== null ? ' · ' + stageName(o, ms) : ''}" maxlength="2000" rows="2" aria-label="Comment"></textarea></div>
+        <div class="row-end"><span class="hint hide-xs">Ctrl or Cmd + Enter to send</span><button class="btn btn-primary btn-sm" type="submit">Comment</button></div></form>` +
+      (ms === null ? `<div class="card c-compose row"><span class="sub" style="flex:1">You can reply without joining. Join <b>${esc(o.name)}</b> too if you are applying, so people see your stage.</span><button type="button" class="btn btn-ghost btn-sm" data-action="join" data-id="${o.id}">Join cohort</button></div>` : '') +
       `<div class="card comments"><div class="c-head"><h3>${countC(p.comments)} comments</h3><div>${[['best', 'Most helpful'], ['new', 'New']].map(([k, l]) => `<button type="button" class="chip ${S.cSort === k ? 'on' : ''}" data-action="csort" data-s="${k}">${l}</button>`).join('')}</div></div>
         ${p.comments.length ? sortC(p.comments).map(c => commentHTML(p, c)).join('') : `<div class="empty" style="padding:24px">No replies yet.</div>`}${typing}</div>`;
     if (UI.replyTo) $('[data-form="reply"] textarea')?.focus();
@@ -740,7 +740,7 @@ function profileSheet(alias) {
 const candidates = () => {
   const set = new Set(), add = a => { if (a && a !== '@me' && a !== 'Anonymous' && !S.dm.blocked.includes(a)) set.add(a); };
   const walk = l => l.forEach(c => { add(c.alias); walk(c.replies || []); });
-  S.posts.forEach(p => { if (!p.anon) add(p.alias); walk(p.comments); }); S.dm.convs.forEach(c => add(c.peer));
+  S.posts.forEach(p => { if (!p.anon) add(p.alias); walk(p.comments); }); S.dm.convs.forEach(c => add(c.peer)); Object.keys(dmCloud?.found || {}).forEach(add);
   return [...set].map(a => ({ a, chk: dm.canStart(a), sh: dm.shared(a), ex: dm.byPeer(a) })).sort((x, y) => !!y.ex - !!x.ex || y.sh.length - x.sh.length || x.a.localeCompare(y.a));
 };
 const candHTML = (q, act = 'dm-start') => {
@@ -757,7 +757,7 @@ function newMessageModal() {
       <p class="note" style="margin-top:12px">${I.shield}<span>People in your cohorts can chat straight away. Anyone else gets a request.</span></p></div></div>`);
   if (finePointer) $('#nmQ').focus();
 }
-let sharePost = null;
+let sharePost = null, nmTimer = 0;
 function shareModal(postId) {
   sharePost = postId; const p = post(postId); if (!p) return;
   const convs = dm.visible().filter(c => c.status === 'active').sort((a, b) => (dm.last(b)?.at || 0) - (dm.last(a)?.at || 0));
@@ -893,7 +893,7 @@ const cohortCloud = {
     Object.assign(S.dm, { convs: [], blocked: [], blockedPid: {}, receipts: true });
     Object.assign(UI, { obShown: false, drafts: {}, dmTyping: {}, dmEdit: null, dmReply: null, dmSel: null, dmMenu: false, dmWarnOk: false, replyTo: null });
     dmCloud.unsubscribe();
-    Object.assign(dmCloud, { th: {}, prof: {}, sig: '', loaded: false, failed: false });
+    Object.assign(dmCloud, { th: {}, prof: {}, found: {}, sig: '', loaded: false, failed: false });
   },
   meFrom(m) { return m && m.alias ? { alias: m.alias, joined: m.joined, dmPref: m.dm_pref, readReceipts: m.read_receipts !== false, publicId: m.public_id, aliasChangedAt: m.alias_changed_at, aliasChangeCount: m.alias_change_count || 0, aliasCooldownUntil: m.alias_cooldown_until || 0, aliasSince: m.alias_changed_at || m.joined, history: S.me?.history || [] } : null; },
   oppFrom(c) { return { id: c.id, type: c.type, name: c.name, org: c.org, cycle: c.cycle, deadline: c.deadline || 8e15, open: !c.deadline, general: !!c.general, dist: c.dist, small: c.small,
@@ -1139,8 +1139,16 @@ const dmCloud = {
     } catch (error) { dmCloud.fail(error); return false; }
   },
   removeLocal(id) { S.dm.convs = S.dm.convs.filter(c => c.id !== id); },
+  found: {},   // pseudonyms found by server search: alias -> { pid, acceptsDMs }
+  async search(q) {
+    const t = String(q || '').trim(); if (t.length < 3) return;
+    try { const rows = await dmCloud.rpc('alias_search', { p_q: t }); if ($('#nmQ')?.value.trim() !== t) return;
+      (rows || []).forEach(r => { dmCloud.found[r.alias] = { pid: r.pid, acceptsDMs: r.acceptsDMs }; dmCloud.prof[r.alias] = { ...(dmCloud.prof[r.alias] || {}), pid: r.pid, acceptsDMs: r.acceptsDMs }; });
+      const l = $('#nmList'); if (l) l.innerHTML = candHTML(t); } catch { /* local matches still show */ }
+  },
   pidOf(alias) {
     const c = S.dm.convs.find(x => x.peer === alias); if (c?.pid) return c.pid;
+    if (dmCloud.found[alias]?.pid) return dmCloud.found[alias].pid;
     let found = null; const walk = l => l.forEach(x => { if (!found && x.alias === alias && x.pid) found = x.pid; walk(x.replies || []); });
     S.posts.forEach(p => { if (!found && p.alias === alias && p.pid) found = p.pid; walk(p.comments); }); return found;
   },
@@ -1465,9 +1473,9 @@ Object.assign(ACTIONS, {
   'load-new': () => { const ids = joinedIds(), take = ids.length ? S.incoming.filter(p => ids.includes(p.cohort)) : S.incoming.slice();
     S.posts.unshift(...take.reverse()); S.incoming = S.incoming.filter(p => !take.includes(p)); S.sort = 'new'; persist(); window.scrollTo({ top: 0, behavior: 'smooth' }); render(); },
   'collapse': reRender(a => { const c = findC(post(route().id).comments, a.dataset.id); if (c) { c.collapsed = !c.collapsed; persist(); } }),
-  'reply': a => { if (myStage(post(route().id).cohort) === null) { toast('Join this cohort to reply', 'lock'); return; } UI.replyTo = UI.replyTo === a.dataset.id ? null : a.dataset.id; render(); },
+  'reply': a => { UI.replyTo = UI.replyTo === a.dataset.id ? null : a.dataset.id; render(); },
   'cancel-reply': reRender(() => { UI.replyTo = null; }),
-  'focus-comment': () => { const b = $('#cBox'); if (b) b.focus(); else toast('Join this cohort to comment', 'lock'); },
+  'focus-comment': () => { const b = $('#cBox'); if (b) b.focus(); },
   'realias': a => { const old = S.me.alias; rollAliasUI(a, '#meAlias', '#meAv', f => { api.setAlias(f); toast(old + ' is now ' + f, 'sparkle'); setTimeout(render, 700); }); }
 });
 FORMS.dm = async f => {
@@ -1514,7 +1522,7 @@ let cQT;
 Object.assign(INPUTS, {
   'c-q': el => { clearTimeout(cQT); cQT = setTimeout(() => { UI.cq = el.value.trim(); const pos = el.selectionStart; render(); const n = $('#cq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 180); },
   'dm-q': el => { UI.dmQ = el.value; $('#dmRows').innerHTML = rowsHTML(); },
-  'nm-q': el => { $('#nmList').innerHTML = candHTML(el.value); },
+  'nm-q': el => { $('#nmList').innerHTML = candHTML(el.value); if (typeof dmCloud !== 'undefined' && !CONFIG.demo) { clearTimeout(nmTimer); nmTimer = setTimeout(() => dmCloud.search(el.value), 250); } },
   'sh-q': el => { $('#shList').innerHTML = candHTML(el.value, 'share-pick'); }
 });
 document.addEventListener('dblclick', e => {
