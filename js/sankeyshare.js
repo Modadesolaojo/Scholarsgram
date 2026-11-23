@@ -54,7 +54,7 @@ function sankeyPNG(svgEl, { title, subtitle, caption = "", note = "" }) {
   });
 }
 function roundRect(x, X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); }
-const sankeySubtitle = apps => { const m = trackerMetrics(apps); return `${m.total} application${m.total === 1 ? '' : 's'} · ${m.pending} pending · ${m.offers} offer${m.offers === 1 ? '' : 's'} · ${new Date().toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`; };
+const sankeySubtitle = apps => { const m = trackerMetrics(apps); return `${m.total} application${m.total === 1 ? '' : 's'}`; };   // the image stays uncluttered: only the count
 
 function currentSankeyContext(snapshot=false) {
   return snapshot && UI.skSnapshot ? {apps:UI.skSnapshot.apps,names:true,caption:UI.skSnapshot.caption} :
@@ -65,7 +65,7 @@ async function downloadSankey(snapshot=false) {
   const svgEl = $(snapshot ? '#snapshotCard .sankey' : '#sankeyCard .sankey'); if (!svgEl) return;
   try {
     const name = displayName();
-    const png = await sankeyPNG(svgEl, { title: snapshot ? 'Application snapshot' : name ? `${name}'s application journey` : 'My application journey', subtitle: sankeySubtitle(context.apps), caption:context.caption, note:context.names?snapshotGroupingText(context.apps):"" });
+    const png = await sankeyPNG(svgEl, { title: snapshot ? 'Application snapshot' : name ? `${name}'s application journey` : 'My application journey', subtitle: sankeySubtitle(context.apps), caption:'', note:context.names?snapshotGroupingText(context.apps):"" });
     const file = `scholarsgram-journey-${toDateInput(now())}.png`;
     modal(`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="dlT" style="max-width:640px"><div class="m-head"><h3 id="dlT">Your Sankey image</h3>${xBtn}</div>
       <div class="m-body"><img src="${png}" alt="Sankey chart of your applications by category and stage" class="sk-img">
