@@ -1408,3 +1408,16 @@ mark.pii{background:var(--rose-soft);color:var(--rose);border-radius:4px;padding
 @keyframes mscSigh{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(2px) rotate(-2deg)}}
 @keyframes mscTear{0%,35%{opacity:0;transform:translateY(-3px)}50%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(8px)}}
 @media (prefers-reduced-motion:reduce){.is-oops .msc-float,.is-oops .msc-tear{animation:none}.is-oops .msc-tear{opacity:1}}
+
+/* hideable Hub strip action row */
+.hub-strip-act{display:flex;gap:12px;align-items:center}
+/* nudge: a small, dismissible card with the mascot (push + sync prompts) */
+.nudge{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:80;width:min(440px,calc(100vw - 32px));display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:18px;background:var(--surface);color:var(--text);border:1px solid var(--line);box-shadow:var(--shadow-float);animation:rise .25s}
+.nudge .nudge-msc{flex:0 0 auto}
+.nudge .nudge-body{flex:1;min-width:0}
+.nudge h4{margin:0 0 2px;font-size:15px}
+.nudge p{margin:0 0 10px;font-size:13.5px;color:var(--muted);line-height:1.4}
+.nudge .nudge-btns{display:flex;gap:8px;flex-wrap:wrap}
+.nudge .nudge-x{position:absolute;top:6px;right:6px}
+@media (max-width:760px){.nudge{bottom:84px}}
+@media (prefers-reduced-motion:reduce){.nudge{animation:none}}

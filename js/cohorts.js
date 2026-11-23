@@ -89,6 +89,11 @@ const nameOf = x => x.alias === '@me' ? S.me.alias : x.alias;
 const stageName = (o, i) => TYPES[o.type].stages[i];
 const myStage = id => S.journey[id] ? S.journey[id].stage : null;
 const joinedIds = () => Object.keys(S.journey).filter(opp);
+/* the "From the Applications Hub" strip can be hidden; remembered on this device only */
+const hubStripHidden = () => { try { return localStorage.getItem('sg-hide-hubstrip') === '1'; } catch { return false; } };
+const setHubStripHidden = on => { try { on ? localStorage.setItem('sg-hide-hubstrip', '1') : localStorage.removeItem('sg-hide-hubstrip'); } catch { /* not remembered */ } render(); };
+ACTIONS['hub-strip-hide'] = () => setHubStripHidden(true);
+ACTIONS['hub-strip-show'] = () => setHubStripHidden(false);
 const iAmProven = id => S.journey[id]?.outcome === 'passed';
 const visiblePost = p => !p.hidden && !p.removed && !S.suspended.includes(p.alias) && opp(p.cohort);
 const stepsAhead = p => { const s = myStage(p.cohort); return s === null ? null : p.stage - s; };
@@ -519,8 +524,8 @@ function renderCohorts(r) {
         <select id="joinStage" class="sel">${TYPES[o.type].stages.map((n, i) => `<option value="${i}" ${track && trackerToStage(track.status) === i ? 'selected' : ''}>${n}</option>`).join('')}</select>
         <button type="button" class="btn btn-primary btn-sm" data-action="join" data-id="${o.id}">Join cohort</button></div>`}
       <div class="room-foot">${track ? `<a class="link-btn" href="#/tracker/app/${track.id}">${I.tracker}Open in tracker</a>` : `<button type="button" class="link-btn" data-action="c-track" data-id="${o.id}">${I.plus}Add to tracker</button>`}
-        <a class="link-btn" href="#/hub/submit?cohort=${o.id}">${I.hub}Submit to Hub</a>${j ? `<button type="button" class="link-btn" data-action="leave" data-id="${o.id}">Leave cohort</button>` : ''}</div></section>
-        ${items.length ? `<section class="card hub-strip"><div class="panel-head"><h4>From the Applications Hub</h4><a class="hub-link" href="#/hub">See all</a></div>${items.map(hubItemHTML).join('')}</section>` : ''}
+        <a class="link-btn" href="#/hub/submit?cohort=${o.id}">${I.hub}Submit to Hub</a>${items.length && hubStripHidden() ? `<button type="button" class="link-btn" data-action="hub-strip-show">Show Hub picks</button>` : ''}${j ? `<button type="button" class="link-btn" data-action="leave" data-id="${o.id}">Leave cohort</button>` : ''}</div></section>
+        ${items.length && !hubStripHidden() ? `<section class="card hub-strip"><div class="panel-head"><h4>From the Applications Hub</h4><span class="hub-strip-act"><a class="hub-link" href="#/hub">See all</a><button type="button" class="link-btn" data-action="hub-strip-hide" aria-label="Hide Applications Hub picks">Hide</button></span></div>${items.map(hubItemHTML).join('')}</section>` : ''}
     ${CONFIG.features.stories ? storyRail(storiesFor(o), 'Stories from people who got it') : ''}
     ${j ? composeTrigger(o.id) : ''}
     <div class="toolbar"><button type="button" class="chip ${st === 'all' ? 'on' : ''}" data-action="room-stage" data-s="all">All</button>${TYPES[o.type].stages.map((n, i) => `<button type="button" class="chip ${st === String(i) ? 'on' : ''}" data-action="room-stage" data-s="${i}">${n}</button>`).join('')}</div>` +
