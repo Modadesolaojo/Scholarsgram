@@ -8,8 +8,8 @@
 
 const PHOTO = { maxBytes: 8 * 1024 * 1024, types: ['image/jpeg', 'image/png', 'image/webp'], perDay: 5 };
 const ALIAS = { min: 3, max: 24, changeDays: 30, changeLimit: 3, reserveDays: 90,
-  reserved: ['admin', 'administrator', 'scholarsgram', 'moderator', 'mod', 'support', 'staff', 'official', 'anonymous'],
-  profanity: ['fuck', 'shit', 'bitch', 'bastard', 'asshole', 'dick', 'pussy', 'cunt', 'slut', 'whore', 'wanker', 'porn', 'sex'] };
+  reserved: ['administrator', 'scholarsgram', 'moderator', 'anonymous'], reservedWord: ['admin', 'mod', 'support', 'staff', 'official'],
+  profanity: ['fuck', 'shit', 'bitch', 'bastard', 'asshole', 'pussy', 'cunt', 'slut', 'whore', 'wanker', 'porn'], profanityWord: ['dick', 'sex'] };
 
 function seedPhotos() {
   if (!CONFIG.demo) return {};
@@ -111,6 +111,7 @@ function pickPhoto() {
   if (CONFIG.demo && photoChangesToday() >= PHOTO.perDay) { toast(`You can change your photo ${PHOTO.perDay} times a day. Try again tomorrow.`, 'clock'); return; }
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = PHOTO.types.join(','); inp.className = 'sr'; document.body.appendChild(inp);
   inp.addEventListener('change', () => { const f = inp.files[0]; inp.remove(); openCropper(f, { out: 256, title: 'Profile photo', round: true, onDone: setMyPhoto }); });
+  inp.addEventListener('cancel', () => inp.remove());
   inp.click();
 }
 async function setMyPhoto(data) {
@@ -156,9 +157,9 @@ function aliasCheck(v) {
   if (/\d{7,}/.test(a.replace(/[._]/g, ''))) return { ok: false, msg: 'Don\'t use a phone number.' };
   if (!/^[A-Za-z0-9_.]+$/.test(a)) return { ok: false, msg: 'Letters, numbers, underscore and dot only.' };
   if (/^[._]|[._]$/.test(a)) return { ok: false, msg: 'Start and end with a letter or number.' };
-  const low = a.toLowerCase();
-  if (ALIAS.reserved.some(w => low.includes(w))) return { ok: false, msg: 'That name is reserved.' };
-  if (ALIAS.profanity.some(w => low.includes(w))) return { ok: false, msg: 'Please choose a different name.' };
+  const low = a.toLowerCase(), words = low.split(/[._0-9]+/);
+  if (ALIAS.reserved.some(w => low.includes(w)) || ALIAS.reservedWord.some(w => words.includes(w))) return { ok: false, msg: 'That name is reserved.' };
+  if (ALIAS.profanity.some(w => low.includes(w)) || ALIAS.profanityWord.some(w => words.includes(w))) return { ok: false, msg: 'Please choose a different name.' };
   const mine = S.me ? [S.me.alias, ...(S.me.history || []).map(h => h.alias)].map(x => x.toLowerCase()) : [];
   if (!mine.includes(low)) {
     if ((S.reservedAliases || []).some(r => r.alias.toLowerCase() === low && r.until > now())) return { ok: false, msg: 'Taken. It was used recently and is reserved.' };

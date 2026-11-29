@@ -132,7 +132,7 @@ const trackerCloud = (() => {
     const timeout = setTimeout(abort,15000);
     try {
       const result = await query.abortSignal(child.signal); check(serial);
-      if (result.error) { const error = new Error('Account sync could not finish.'); error.conflict = result.error.code === 'PT409'; throw error; }
+      if (result.error) { const error = new Error('Account sync could not finish.'); error.conflict = result.error.code === 'PT409'; error.validation = result.error.code === 'PT422'; throw error; }
       return result.data;
     } finally { clearTimeout(timeout); controller.signal.removeEventListener('abort',abort); }
   }
@@ -144,6 +144,9 @@ const trackerCloud = (() => {
     }
     throw new Error('Account data could not be loaded.');
   }
+  // Rows the server still marks 'write pending' that this device is not finishing itself (an earlier session was cut off
+  // between the two write steps). settle() finishes them so 'Waiting to sync' cannot stick forever.
+  let orphans = []; const stuck = new Set();
   async function pull(serial = epoch) {
     const ac = account(); if (!ac) return;
     const [rows,tasks] = await Promise.all([readPages('applications',appColumns,serial),readPages('application_tasks',taskColumns,serial)]);
@@ -157,7 +160,13 @@ const trackerCloud = (() => {
       meta.dbId = row.id;
       if (!meta.approved && !meta.pending) meta.revision = row.revision;
       meta.unkeyed = !row.local_id;
-      if (row.tracker_write_pending) { ac.waiting = true; continue; }
+      if (row.tracker_write_pending) {
+        if (meta.pending || meta.transfer || meta.deleted || meta.conflict || meta.validationError) continue; // this device is already handling it
+        if (stuck.has(row.id)) continue; // the server refused to finish it; flagged below instead of waiting forever
+        if (local && meta.approved) { meta.revision = row.revision; meta.pending = true; meta.pendingHash = null; } // re-send the device copy
+        else orphans.push({ id, dbId: row.id, revision: row.revision, tasks: taskRows(a) });
+        ac.waiting = true; continue;
+      }
       if (meta.conflict) { meta.conflictCloud = a; meta.conflictRevision = row.revision; continue; }
       if (meta.deleted || meta.pending) continue;
       ac.cache[id] = a;
@@ -327,12 +336,23 @@ const trackerCloud = (() => {
       a.updatedAt = millis(result.updated_at); ac.cache[a.id] = clone(a);
     } else mark(a,meta);
   }
+  async function settle(serial) {
+    const list = orphans; orphans = [];
+    for (const o of list) {
+      try {
+        const r = await request(AUTH_SERVICE.client.rpc('tracker_replace_tasks',{p_application_id:o.dbId,p_expected_revision:o.revision,p_tasks:o.tasks}),serial);
+        if (!Number.isInteger(r?.revision)) throw new Error('Invalid account revision.');
+      } catch (error) { if (error.conflict || error.validation) { stuck.add(o.dbId); continue; } throw error; }
+    }
+    if (list.length) await pull(serial);
+  }
   async function flush(download = false) {
     if (working || !owner || !allowed()) return;
     const serial = epoch, ac = account(); working = true; paintStatus();
     try {
       if (navigator.onLine === false) return;
       if (download || !ready || ac.waiting) await pull(serial);
+      await settle(serial);
       for (const [id,meta] of Object.entries(ac.meta)) if (meta.deleted && !meta.conflict) {
         try {
           if (!meta.dbId || !Number.isInteger(meta.revision)) {
