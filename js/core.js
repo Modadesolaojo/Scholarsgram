@@ -452,7 +452,7 @@ function confirmModal({ title, body, ok = 'Confirm', danger = false }, fn) {
   $('[data-action="confirm-ok"]').focus();
 }
 
-const LEGAL_VERSION = '2026-11-04';
+const LEGAL_VERSION = '2026-11-29';
 const APP_VERSION = 'v6';
 
 /* Routing integration seam only: Supabase Auth is not implemented yet.

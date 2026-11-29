@@ -236,10 +236,11 @@ const trackerCloud = (() => {
   }
   function enrollNew(a) {
     const ac = account();
-    if (!ac?.syncNew || (!allowed() && !offlineOwner) || sample(a)) return;
+    if (!ac || ac.syncNew === false || (!allowed() && !offlineOwner) || sample(a)) return;   // automatic sync is on unless the person switched it off
     // Only the new-application form calls this. Restores and imports require review.
     const meta = ac.meta[a.id] ||= { approved: true, local: true };
     mark(a, meta);
+    if (!ac.syncNoticed) { ac.syncNoticed = true; toast('Saved to your account too. You can turn this off in Account.', 'cloud'); }
     persist(true);
   }
   function schedule(delay = 1500) {
@@ -383,7 +384,7 @@ const trackerCloud = (() => {
     if (working) throw new Error('Account sync is busy. Please try again.');
     if (!ready && !defer) await pull(epoch);
     const chosen = ids.map(id => appById(id));
-    if ((!chosen.length && syncNew !== true && !(syncNew === false && account().syncNew)) || chosen.some(a => !a)) throw new Error('Select at least one record.');
+    if ((!chosen.length && syncNew !== true && !(syncNew === false && account().syncNew !== false)) || chosen.some(a => !a)) throw new Error('Select at least one record.');
     chosen.forEach(validate);
     const ac = account(), total = new Set([...Object.entries(ac.meta).filter(([,m])=>(m.dbId||m.approved)&&!m.deleted).map(([id])=>id),...chosen.map(a=>a.id)]);
     if (total.size > 1000) throw new Error('An account can have at most 1000 applications.');
@@ -450,7 +451,7 @@ const trackerCloud = (() => {
   window.addEventListener('offline',paint);
   return { allowed, sessionChanged, invalidate, restoreOffline, hideAccount, enrollNew, showOffer, dismissOffer, capture, storage, paintStatus, flush, merge, candidates, summary, needsDelete, prepareDelete, linkExists,
     offlineWorkspace: () => offlineOwner,
-    syncNewEnabled: () => !!account()?.syncNew,
+    syncNewEnabled: () => !!account() && account().syncNew !== false,
     onLoad() {
       if (!locals) return;
       locals = S.apps;

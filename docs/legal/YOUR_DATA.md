@@ -1,6 +1,6 @@
 # How ScholarsGram handles your data
 
-**In plain words · updated 2026-11-04**
+**In plain words · updated 2026-11-29**
 
 ScholarsGram is an early-stage project built by an independent creator. This page describes, simply and honestly, what the app does with your information today.
 
@@ -12,7 +12,8 @@ ScholarsGram is an early-stage project built by an independent creator. This pag
 
 ## If you create an account
 - We store your **email**, an optional **display name**, and the date you confirmed you are 18 or older and agreed to the guidelines.
-- Your tracker is copied to your account **only** when you choose **Review and merge records**.
+- Once you are signed in with a confirmed email, **new applications you add are saved to your account automatically**. You can turn this off at any time in **Account**.
+- Applications that were already on this device are copied to your account **only** when you choose **Review and merge records** or **Sync my data**.
 - Hub submissions you send are stored so they can be reviewed.
 
 ## In Cohorts and messages
