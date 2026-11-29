@@ -119,7 +119,7 @@ const nudge = {
   okRoute() { const v = route().v; return !['auth', 'landing', 'admin', 'legal'].includes(v) && !!document.getElementById('main'); },
   canShow() { return !nudge.shown && !modalOpen() && document.visibilityState === 'visible' && !CONFIG.demo && signedIn() && !!S.account?.eligible && nudge.okRoute() && Date.now() - nudge.started > 20000; },
   pushWanted() { return pushCloud.supported() && Notification.permission === 'default' && !pushCloud.sub && !nudge.quiet('push'); },
-  syncWanted() { return typeof trackerCloud !== 'undefined' && trackerCloud.allowed() && !nudge.quiet('sync') && !trackerCloud.syncNewEnabled() && trackerCloud.candidates().some(a => a.id); },
+  syncWanted() { return typeof trackerCloud !== 'undefined' && trackerCloud.allowed() && !nudge.quiet('sync') && trackerCloud.candidates().some(a => a.id); },
   show(kind) {
     if (!nudge.canShow()) return false;
     const push = kind === 'push';

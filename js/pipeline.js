@@ -313,10 +313,11 @@ function taskForm(appId, taskId, group) {
   modal(`<form class="modal" data-form="pl-task" data-app="${appId}" data-id="${taskId || ''}" novalidate role="dialog" aria-modal="true" aria-labelledby="tkT">
     <div class="m-head"><h3 id="tkT">${taskId ? 'Requirement' : 'Add requirement'}</h3>${xBtn}</div>
     <div class="m-body"><div class="form-grid">
-      <div class="full"><label class="lbl" for="tkTitle">Requirement</label><input id="tkTitle" class="field" name="title" maxlength="120" value="${esc(t.title)}" placeholder="e.g. Ask Dr Ade for a reference"></div>
-      <div><label class="lbl" for="tkGroup">Group</label><input id="tkGroup" class="field" name="group" maxlength="40" list="tkGroups" value="${esc(t.group)}"><datalist id="tkGroups">${groupsOf(a).map(g => `<option value="${esc(g)}">`).join('')}</datalist></div>
+      <div class="full"><label class="lbl" for="tkTitle">Requirement</label><input id="tkTitle" class="field" name="title" maxlength="120" value="${esc(t.title)}" placeholder="What do you need to do?"><p class="help" style="margin:4px 0 0">Keep it short and specific. Example: Ask a lecturer to write your reference letter.</p></div>
       <div><label class="lbl" for="tkSt">Status</label><select id="tkSt" class="field" name="status">${TASK_ST.map(([k, l]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div><label class="lbl" for="tkDue">Due <span class="opt">optional</span></label><input id="tkDue" class="field" type="date" name="due" value="${toDateInput(t.due)}"></div>
+      <details class="full more-opts" ${taskId ? 'open' : ''}><summary>More options</summary><div class="form-grid" style="margin-top:12px">
+      <div><label class="lbl" for="tkGroup">Group</label><input id="tkGroup" class="field" name="group" maxlength="40" list="tkGroups" value="${esc(t.group)}"><datalist id="tkGroups">${groupsOf(a).map(g => `<option value="${esc(g)}">`).join('')}</datalist></div>
       <div><label class="lbl" for="tkEff">Estimated effort</label><select id="tkEff" class="field" name="effort">${Object.entries(EFFORT).map(([k, l]) => `<option value="${k}" ${t.effort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div><label class="lbl" for="tkImp">Importance</label><select id="tkImp" class="field" name="importance">${Object.keys(IMPORTANCE).map(k => `<option value="${k}" ${t.importance === k ? 'selected' : ''}>${k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select></div>
       <div><label class="lbl" for="tkPh">When</label><select id="tkPh" class="field" name="phase"><option value="pre" ${t.phase === 'pre' ? 'selected' : ''}>Before submission</option><option value="post" ${t.phase === 'post' ? 'selected' : ''}>After submission</option></select></div>
@@ -325,6 +326,7 @@ function taskForm(appId, taskId, group) {
       <div><label class="lbl" for="tkDep">Dependency type</label><select id="tkDep" class="field" name="depType"><option value="">None</option>${DEP_TYPES.map(d => `<option ${t.depType === d ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
       <div><label class="lbl" for="tkUrl">Source link <span class="opt">optional</span></label><input id="tkUrl" class="field" name="url" type="url" value="${esc(t.url)}" placeholder="https://"></div>
       <div class="full"><label class="lbl" for="tkNotes">Notes <span class="opt">optional</span></label><textarea id="tkNotes" class="field" name="notes" rows="3" maxlength="2000">${esc(t.notes)}</textarea></div>
+      </div></details>
     </div>
     ${taskId ? `<p class="help">${t.generated ? 'Suggested from the template' : 'Added by you'}${t.completedAt ? ' · Completed ' + fmtDate(t.completedAt) : ''}</p>` : ''}
     <div class="err" id="tkErr" role="alert"></div></div>

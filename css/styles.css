@@ -1421,3 +1421,20 @@ mark.pii{background:var(--rose-soft);color:var(--rose);border-radius:4px;padding
 .nudge .nudge-x{position:absolute;top:6px;right:6px}
 @media (max-width:760px){.nudge{bottom:84px}}
 @media (prefers-reduced-motion:reduce){.nudge{animation:none}}
+
+/* Start here checklist (Tracker) */
+.start-here{margin-bottom:12px}
+.start-here .sh-head{display:flex;gap:12px;align-items:flex-start}
+.start-here .sh-head h4{margin:0;font-size:15px}
+.start-here .sh-msc{flex:0 0 auto}
+.sh-list{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:12px}
+.sh-list li{display:grid;grid-template-columns:22px 1fr;gap:6px 12px;align-items:start}
+.sh-list li>.btn,.sh-list li>span.sub{grid-column:2;justify-self:start}
+.sh-dot{flex:0 0 22px;height:22px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:12px;line-height:1;color:#fff}
+.sh-list li.done .sh-dot{background:var(--brand);border-color:var(--brand)}
+.sh-list li.done .sh-t{color:var(--muted);text-decoration:line-through}
+.sh-t{font-weight:600;font-size:14.5px}
+.more-opts>summary{cursor:pointer;font-size:13.5px;font-weight:600;color:var(--brand-ink);list-style:none;padding:4px 0}
+.more-opts>summary::-webkit-details-marker{display:none}
+.more-opts>summary::before{content:"+ ";font-weight:700}
+.more-opts[open]>summary::before{content:"\2212  "}

@@ -200,7 +200,7 @@ function renderApps(r) {
   const years = all.map(trackerYear); if (t.year !== 'all' && Number.isInteger(+t.year)) years.push(+t.year);
   const name = displayName();
   const tile = (c, icon, k, v, d) => `<div class="tile ${c}"><div class="k">${I[icon]}${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
-  $('#main').innerHTML = trackerTabs(r) + greetHTML() + `
+  $('#main').innerHTML = trackerTabs(r) + greetHTML() + startHereHTML() + `
     <div class="page-head">
       <div class="grow"><h1 class="page-title">${name ? esc(name) + '\'s applications' : 'Your applications'}<button type="button" class="title-edit" data-action="tr-name" aria-label="Edit the name shown in your tracker">${I.edit}</button></h1>
         <p class="page-sub">${all.length ? `${all.filter(isActive).length} active · ${all.length} total` : 'Track every application in one place.'}
