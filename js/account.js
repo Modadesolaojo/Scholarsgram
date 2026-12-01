@@ -101,7 +101,8 @@ function accountPanel(a) {
       <span>I'm 18 or older and agree to the <a href="#/legal/guidelines" data-action="legal" data-doc="guidelines">Community Guidelines</a>.</span></label>
       <p class="help">Needed before you submit to the Hub or use Cohorts.</p>
       ${S.me ? `<div class="mini-row" style="padding-bottom:0">${avatar(S.me.alias, 'sm')}<span class="grow"><span class="t" style="display:block">${esc(S.me.alias)}</span><span class="s" style="display:block">Your Cohorts pseudonym</span></span><a class="link-btn" href="#/cohorts/me" data-action="close-nav">Profile</a></div>` : ''}</div>
-    <div class="acct-sec"><h4>ApplyTracker cloud copy</h4><p class="sub" style="margin:0 0 10px">Local records stay on this device until you review and merge them with your account.</p>
+    <div class="acct-sec"><h4>ApplyTracker cloud copy</h4><p class="sub" style="margin:0 0 10px">${CONFIG.demo ? 'Local records stay on this device until you review and merge them with your account.' : 'Your applications save to your account automatically, so you can open them on any device.'}</p>
+      ${CONFIG.demo || !trackerCloud.allowed() ? '' : `<label class="toggle" style="margin:0 0 10px"><input type="checkbox" data-change="acct-autosync" ${trackerCloud.syncNewEnabled() ? 'checked' : ''}> Automatically save new applications to my account</label>`}
       <div class="row"><span class="sync-chip">${I.device}${unsynced} on this device only</span><span class="sync-chip on">${I.cloud}${synced} in your account</span></div>
       <button type="button" class="btn btn-ghost btn-sm" style="margin-top:10px" data-action="acct-merge" ${(CONFIG.demo ? unsynced : trackerCloud.allowed()) ? '' : 'disabled'}>${I.refresh}Review and merge records</button></div>
     ${a.role === 'admin' ? `<div class="acct-sec"><h4>Administration</h4><a class="btn btn-ghost btn-sm" href="#/admin" data-action="close-nav">${I.shield}Open admin</a></div>` : ''}
@@ -189,4 +190,11 @@ Object.assign(ACTIONS, {
   'close-nav': (a, e) => { e.preventDefault(); closeModal(); nav(a.getAttribute('href')); },
   'pw-toggle': a => { const i = a.previousElementSibling, show = i.type === 'password'; i.type = show ? 'text' : 'password'; a.innerHTML = show ? I.eyeOff : I.eye; a.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); }
 });
+CHANGES['acct-autosync'] = async el => {
+  try {
+    await trackerCloud.merge(el.checked ? trackerCloud.candidates().map(a => a.id) : [], { syncNew: el.checked });
+    toast(el.checked ? 'New applications will save to your account automatically.' : 'Automatic saving is off. Your applications stay on this device until you save them.');
+  } catch (e) { el.checked = !el.checked; toast('Could not change that right now. Please try again.', 'alert'); }
+  drawAccount();
+};
 CHANGES['acct-eligible'] = el => { S.account.eligible = el.checked; S.account.eligibleAt = el.checked ? now() : null; S.account.adultConfirmed = el.checked; persist(); toast(el.checked ? 'Eligibility confirmed' : 'Eligibility removed', 'shield'); };
