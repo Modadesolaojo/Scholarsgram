@@ -179,6 +179,8 @@ function aliasHistoryHTML(list) {
   if (!list || !list.length) return '';
   return `<div class="prev-names"><div class="mini-label">Previously known as</div>${list.slice().reverse().map(h => `<div class="pn"><b>${esc(h.alias)}</b><span class="faint">${new Date(h.from).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })} – ${new Date(h.to).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</span></div>`).join('')}</div>`;
 }
+const aliasChipsHTML = (inputSel, session) => { const L = aliasIdeas(4, session);
+  return L.length ? `<div class="alias-ideas" data-in="${inputSel}"><div class="mini-label">Ideas made for you</div><div class="row" style="justify-content:center;gap:6px">${L.map(n => `<button type="button" class="chip" data-action="alias-pick" data-name="${esc(n)}" data-in="${inputSel}">${esc(n)}</button>`).join('')}<button type="button" class="link-btn" data-action="alias-more" data-in="${inputSel}">More ideas</button></div></div>` : ''; };
 let profileAliasSession = null;
 function changeAliasModal() {
   const next = nextAliasChange(), locked = next > now(), remaining = Math.max(0, ALIAS.changeLimit - aliasChangesUsed());
@@ -186,6 +188,7 @@ function changeAliasModal() {
     <div class="m-body" style="text-align:center"><div style="display:flex;justify-content:center" id="alAv">${avatar(S.me.alias, 'lg')}</div><div class="alias-big" id="alBig">${esc(S.me.alias)}</div>
       ${locked ? `<div class="callout c-gold" style="text-align:left;margin-top:12px">${I.clock}<div class="grow">You can change it again on <b>${new Date(next).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</b>. You've used all ${ALIAS.changeLimit} changes. Another ${ALIAS.changeLimit} become available after the ${ALIAS.changeDays}-day cooldown.</div></div>`
       : `<p class="help" aria-live="polite">${remaining} of ${ALIAS.changeLimit} pseudonym changes remaining.</p><button type="button" class="btn btn-ghost dice-btn" data-action="alias-roll" style="margin:6px 0 12px">${diceHTML(20)}<span>Suggest one</span></button>
+        ${aliasChipsHTML('#alIn', profileAliasSession || (profileAliasSession = newAliasSession()))}
         <label class="lbl" for="alIn" style="text-align:left">Or type your own</label>
         <input id="alIn" name="alias" class="field" maxlength="${ALIAS.max}" autocomplete="off" spellcheck="false" placeholder="e.g. NightOwl_Ade" data-input="alias-in" data-msg="#alMsg" data-big="#alBig" data-av="#alAv">
         <div id="alMsg" class="alias-msgbox" aria-live="polite"></div>
@@ -200,6 +203,8 @@ FORMS['alias-change'] = f => {
   const old = S.me.alias; api.setAlias(v); closeModal(); toast(`${old} is now ${v}`, 'sparkle'); render();
 };
 Object.assign(ACTIONS, {
+  'alias-pick': a => { const inp = $(a.dataset.in); if (!inp) return; inp.value = a.dataset.name; INPUTS['alias-in'](inp); inp.focus(); },
+  'alias-more': a => { const box = a.closest('.alias-ideas'); if (!box) return; const t = document.createElement('div'); t.innerHTML = aliasChipsHTML(a.dataset.in, profileAliasSession || (profileAliasSession = newAliasSession())); if (t.firstElementChild) box.replaceWith(t.firstElementChild); },
   'alias-open': () => changeAliasModal(),
   'alias-roll': a => {
     const session = profileAliasSession || (profileAliasSession = newAliasSession());
