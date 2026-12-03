@@ -1438,3 +1438,6 @@ mark.pii{background:var(--rose-soft);color:var(--rose);border-radius:4px;padding
 .more-opts>summary::-webkit-details-marker{display:none}
 .more-opts>summary::before{content:"+ ";font-weight:700}
 .more-opts[open]>summary::before{content:"\2212  "}
+.alias-ideas{margin:4px 0 12px;text-align:center}
+.alias-ideas .chip{height:34px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text);cursor:pointer}
+.alias-ideas .chip:hover{border-color:var(--brand)}

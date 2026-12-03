@@ -156,6 +156,29 @@ const genAlias = (session = null) => {
   }
   return pick(ADJ) + pick(NOUN) + (10 + Math.floor(Math.random() * 90));
 };
+/* Tailored pseudonym ideas: a warm word plus a word from the person's own world (what they track), so the name feels like theirs.
+   Never uses their real name. Each idea is checked against the same rules as a typed name. */
+const ALIAS_NICHE = {
+  scholarship: { a: ['Funded', 'Bursary', 'Fellow', 'Awardee', 'Merit'], b: ['Seeker', 'Dreamer', 'Chaser', 'Hunter', 'Voyager'] },
+  admission: { a: ['Campus', 'Thesis', 'Lab', 'Cohort', 'Gradschool'], b: ['Bound', 'Pilgrim', 'Explorer', 'Climber', 'Scholar'] },
+  job: { a: ['Offer', 'Career', 'Interview', 'Trainee', 'Hired'], b: ['Chaser', 'Climber', 'Maker', 'Rising', 'Ready'] },
+  grant: { a: ['Grant', 'Research', 'Lab', 'Pilot', 'Impact'], b: ['Writer', 'Builder', 'Maker', 'Pioneer', 'Seeker'] },
+  general: { a: ['Dream', 'Next', 'Brave', 'Bright', 'Open'], b: ['Chapter', 'Step', 'Door', 'Path', 'Season'] }
+};
+const ALIAS_WARM = ['Hopeful', 'Steady', 'Brave', 'Bright', 'Gentle', 'Patient', 'Kind', 'Sunny'];
+function aliasIdeas(n = 4, session = null) {
+  const cats = {}; (S.apps || []).forEach(a => { if (a.category && ALIAS_NICHE[a.category]) cats[a.category] = (cats[a.category] || 0) + 1; });
+  const mine = Object.keys(cats).sort((x, y) => cats[y] - cats[x]), out = [], seen = session?.seen || new Set();
+  for (let i = 0; i < 120 && out.length < n; i++) {
+    const c = ALIAS_NICHE[mine.length ? mine[i % Math.min(2, mine.length)] : pick(Object.keys(ALIAS_NICHE))];
+    const name = [() => pick(ALIAS_WARM) + pick(c.b), () => pick(c.a) + pick(c.b), () => pick(c.a) + pick(c.b) + (10 + Math.floor(Math.random() * 90))][i % 3]();
+    const low = name.toLowerCase();
+    if (name.length > 24 || seen.has(low) || out.includes(name)) continue;
+    if (typeof aliasCheck === 'function' && !aliasCheck(name).ok) continue;
+    out.push(name); seen.add(low);
+  }
+  return out;
+}
 const hue = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 const AV = ['#3358FF', '#7C4DFF', '#F26A2E', '#0FA97A', '#E8365A', '#0B93D9', '#D99A00', '#5B5FC7', '#C2410C', '#0E7490'];
 const initials = s => { const caps = String(s).match(/[A-Z]/g); if (caps && caps.length) return caps.slice(0, 2).join(''); return String(s).trim().split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '?'; };

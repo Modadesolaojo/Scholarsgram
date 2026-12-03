@@ -787,6 +787,7 @@ function onboarding() {
         <h2 id="obT" style="margin:6px 0 4px;font-size:22px">Pick your Cohorts name</h2><p class="sub" style="margin:0 0 18px;font-size:14px">Others see this name and your stage. Use your own idea or roll the dice. Share more about yourself whenever you like.</p>
         <div style="display:flex;justify-content:center" id="obAv">${avatar(alias, 'lg')}</div><div class="alias-big" id="obAlias">${esc(alias)}</div>
         <button type="button" class="btn btn-ghost dice-btn" data-ob="roll" aria-label="Suggest a pseudonym">${diceHTML(22)}<span>Roll the dice</span></button>
+        ${aliasChipsHTML('#obAliasIn', aliasSession)}
         <div class="ob-own"><label class="lbl" for="obAliasIn">Or type your own</label>
           <input id="obAliasIn" class="field" maxlength="24" autocomplete="off" spellcheck="false" value="${esc(alias)}" data-input="alias-in" data-msg="#obAliasMsg" data-big="#obAlias" data-av="#obAv">
           <div id="obAliasMsg" class="alias-msgbox" aria-live="polite"></div></div>
@@ -869,7 +870,7 @@ FORMS.cohort = () => {
    ===================================================================== */
 const COHORT_LIVE_KEYS = new Set(['c-onboard', 'c-kind', 'c-track', 'c-sync', 'c-type', 'c-q', 'react', 'help-c', 'compose', 'sort', 'disc-type', 'room-stage',
   'csort', 'menu', 'save', 'hide', 'delete', 'report', 'share', 'quick-join', 'join', 'leave', 'stage', 'outcome', 'new-cohort', 'collapse', 'reply',
-  'cancel-reply', 'focus-comment', 'adult-ok', 'alias-open', 'alias-roll', 'alias-in', 'alias-change', 'post', 'comment', 'cohort',
+  'cancel-reply', 'focus-comment', 'adult-ok', 'alias-open', 'alias-roll', 'alias-pick', 'alias-more', 'alias-in', 'alias-change', 'post', 'comment', 'cohort',
   'dm-new', 'dm-start', 'dm-open', 'dm-tab', 'dm-sel', 'dm-react', 'dm-reply', 'dm-copy', 'dm-edit', 'dm-unsend', 'dm-report-msg', 'dm-cancel-ctx', 'dm-menu',
   'dm-mute', 'dm-report', 'dm-block', 'dm-delete', 'dm-accept', 'dm-decline', 'dm-warn-send', 'dm-warn-edit', 'dm-pref', 'dm-share-remind', 'dm-receipts',
   'unblock', 'share-dm', 'share-pick', 'profile', 'dm', 'dm-q', 'nm-q', 'sh-q']);
