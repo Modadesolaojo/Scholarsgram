@@ -419,7 +419,7 @@ function postHTML(p, detail = false) {
       <div class="more-menu"><button type="button" class="icon-btn" data-action="menu" data-id="${p.id}" aria-label="More options" aria-haspopup="menu" aria-expanded="${!!menu}">${I.dots}</button>${menu}</div></div>
     <div class="p-body-wrap">${detail ? `<div class="kind" style="margin-top:12px">${kIcon(p.kind)}${p.kind}</div>` : ''}
       <div class="p-title">${fmt(p.title, UI.cq)}</div>
-      ${p.body ? `<div class="p-body ${detail ? '' : 'clamp'}">${fmt(detail ? p.body : p.body.replace(/\s*\n+\s*/g, ' '), UI.cq)}</div>` : ''}${postChartHTML(p, detail)}${reactBar(p, detail)}</div></article>`;
+      ${p.body ? `<div class="p-body ${detail ? '' : 'clamp'}">${mentionTextHTML(detail ? p.body : p.body.replace(/\s*\n+\s*/g, ' '))}</div>` : ''}${postChartHTML(p, detail)}${reactBar(p, detail)}</div></article>`;
 }
 const listWrap = posts => `<div class="feed-list">${posts.map(p => postHTML(p)).join('')}</div>`;
 function feed(list, { empty, allowAhead = true } = {}) {
@@ -457,7 +457,7 @@ function commentHTML(p, c) {
     <div class="gut">${avatar(name, 'sm')}<div class="rail" data-action="collapse" data-id="${c.id}" title="Collapse thread"></div></div>
     <div class="cmt-main"><div class="cmt-head">${aliasEl(c, name)}${isOP ? '<span class="op">OP</span>' : ''}${mine ? '<span class="you">(you)</span>' : ''}${proven ? `<span class="proven">${I.check}</span>` : ''}${stagePill(o, c.stage)}<span class="faint">· ${ago(c.createdAt)}</span>
         ${c.collapsed ? `<button type="button" class="expand" data-action="collapse" data-id="${c.id}">+ ${countC(c.replies || []) + 1} hidden</button>` : ''}</div>
-      <div class="cmt-body">${fmt(c.body)}</div>
+      <div class="cmt-body">${mentionTextHTML(c.body)}</div>
       <div class="cmt-actions"><button type="button" class="re helped ${reaction.on ? 'on' : ''}" data-action="help-c" data-id="${c.id}" aria-pressed="${reaction.on}" ${reaction.busy} aria-label="Helped">${I.bulb}<span class="n">${kfmt(reaction.count)}</span></button>
         <button type="button" class="act" data-action="reply" data-id="${c.id}">${I.reply}Reply</button></div>
       <div class="reply-slot">${UI.replyTo === c.id ? `<form class="reply-box" data-form="reply" data-id="${c.id}"><textarea placeholder="Reply to ${esc(name)}" maxlength="2000" rows="2" aria-label="Reply"></textarea>
@@ -748,6 +748,62 @@ const candidates = () => {
   S.posts.forEach(p => { if (!p.anon) add(p.alias); walk(p.comments); }); S.dm.convs.forEach(c => add(c.peer)); Object.keys(dmCloud?.found || {}).forEach(add);
   return [...set].map(a => ({ a, chk: dm.canStart(a), sh: dm.shared(a), ex: dm.byPeer(a) })).sort((x, y) => !!y.ex - !!x.ex || y.sh.length - x.sh.length || x.a.localeCompare(y.a));
 };
+// SG-008: lightweight @pseudonym picker for Cohorts posts and replies.
+// Only already-visible pseudonyms are suggested; no directory or private data exposed.
+const mentionNames = () => [...new Set([S.me?.alias, ...candidates().map(c => c.a)].filter(Boolean))];
+const mentionTextHTML = body => {
+  const known = new Map(mentionNames().map(n => [n.toLowerCase(), n]));
+  return String(body || '').split(/(@[A-Za-z0-9_.]{3,24})/g).map(part => {
+    if (part[0] !== '@') return fmt(part);
+    const alias = known.get(part.slice(1).toLowerCase());
+    return alias ? `<button type="button" class="alias alias-btn mention-link" data-action="profile" data-alias="${esc(alias)}">${esc(part)}</button>` : fmt(part);
+  }).join('');
+};
+const mentionMatch = ta => {
+  const caret = ta.selectionStart, prefix = ta.value.slice(0, caret);
+  const match = /(?:^|\s)@([A-Za-z0-9_.]{0,24})$/.exec(prefix);
+  return match ? { query: match[1], start: caret - match[1].length - 1, end: caret } : null;
+};
+let mentionTarget = null;
+function closeMentionPicker() { document.querySelector('#cohortMentionPicker')?.remove(); mentionTarget = null; }
+function updateMentionPicker(ta) {
+  const form = ta.closest('form[data-form="post"],form[data-form="comment"],form[data-form="reply"]');
+  const match = form && mentionMatch(ta);
+  closeMentionPicker();
+  if (!match) return;
+  const names = mentionNames().filter(n => n.toLowerCase().startsWith(match.query.toLowerCase())).slice(0, 6);
+  if (!names.length) return;
+  mentionTarget = { ta, ...match };
+  const picker = document.createElement('div'); picker.id = 'cohortMentionPicker';
+  picker.setAttribute('role', 'listbox'); picker.setAttribute('aria-label', 'Mention a member');
+  picker.style.cssText = 'position:fixed;z-index:10000;max-height:220px;overflow:auto;min-width:210px;max-width:calc(100vw - 24px);padding:6px;border-radius:12px;background:var(--surface,#fff);box-shadow:0 8px 30px #0003;border:1px solid var(--line,#ddd)';
+  const rect = ta.getBoundingClientRect();
+  picker.style.left = Math.max(12, Math.min(rect.left, innerWidth - 230)) + 'px';
+  picker.style.top = (rect.bottom + 220 < innerHeight ? rect.bottom + 4 : Math.max(12, rect.top - 225)) + 'px';
+  picker.innerHTML = names.map(n => `<button type="button" role="option" data-mention-name="${esc(n)}" style="display:block;width:100%;text-align:left;padding:9px;border:0;background:transparent;cursor:pointer">@${esc(n)}</button>`).join('');
+  document.body.append(picker);
+}
+document.addEventListener('input', e => { if (e.target.matches?.('form[data-form="post"] textarea,form[data-form="comment"] textarea,form[data-form="reply"] textarea')) updateMentionPicker(e.target); });
+document.addEventListener('keydown', e => {
+  if (!mentionTarget || e.target !== mentionTarget.ta || !document.querySelector('#cohortMentionPicker')) return;
+  if (e.key === 'Escape') {
+    // Dismiss suggestions first; do not let the modal's Escape handler close the draft.
+    e.preventDefault(); e.stopImmediatePropagation();
+    closeMentionPicker();
+  } else if (e.key === 'Enter') {
+    e.preventDefault(); e.stopImmediatePropagation();
+    document.querySelector('#cohortMentionPicker [data-mention-name]')?.click();
+  }
+}, true);
+document.addEventListener('click', e => {
+  const option = e.target.closest?.('[data-mention-name]');
+  if (option && mentionTarget) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    const { ta, start, end } = mentionTarget, name = option.dataset.mentionName;
+    ta.setRangeText('@' + name + ' ', start, end, 'end');
+    closeMentionPicker(); ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true }));
+  } else if (!e.target.closest?.('#cohortMentionPicker')) closeMentionPicker();
+}, true);
 const candHTML = (q, act = 'dm-start') => {
   const L = candidates().filter(c => !q || c.a.toLowerCase().includes(q.toLowerCase())).slice(0, 40);
   if (!L.length) return `<div class="sub" style="padding:16px;text-align:center">No pseudonyms match.</div>`;
