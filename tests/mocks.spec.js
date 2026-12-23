@@ -48,3 +48,24 @@ test('second time leaving submits', async ({ page, context }) => {
   await expect(page.locator('.mock-score')).toBeVisible();
   await expect(page.getByText('left the screen 2 times')).toBeVisible();
 });
+
+test('chart fits the question and remains readable in review', async ({ page, context }) => {
+  await open(page, context);
+  await page.click('[data-action="mock-start"]');
+  await page.evaluate(() => {
+    Object.assign(mocks.run.questions[0], {
+      prompt: 'Compare the two series.\nOrders · Placed / Filled\nA 80/72 · B 60/48',
+      exhibit: { kind: 'bar', title: 'Orders', labels: ['A', 'B'], series: ['Placed', 'Filled'], values: [[80, 60], [72, 48]] }
+    });
+    render();
+  });
+  const chart = page.getByRole('img', { name: /Orders · Placed/ });
+  await expect(chart).toBeVisible();
+  expect((await chart.boundingBox()).height).toBeGreaterThan(130);
+  await page.locator('.mock-opt').first().click();
+  await page.click('[data-action="mock-finish"]');
+  await page.click('[data-action="confirm-ok"]');
+  await expect(page.locator('.mock-score')).toBeVisible();
+  await expect(chart).toBeVisible();
+  await expect(chart.locator('rect')).toHaveCount(4);
+});
