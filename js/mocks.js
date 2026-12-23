@@ -244,7 +244,7 @@ function mockChallenge(m, head, error, id) {
   const v = mocks.view, c = v?.data;
   if (!c) { m.innerHTML = head + `<section class="card mock-card">${v?.err ? `<p>${esc(v.err)}</p>${back}` : pageLoader('Loading…')}</section>`; return; }
   const them = c.them || 'your opponent', link = !c.finished && c.mine && !c.theyPlayed;
-  const side = (who, x) => `<div><div class="k">${esc(who)}</div><div class="v">${x ? `${x.score}/${c.count} · ${mocks.clock(Math.min(x.seconds, c.count * 60))}${x.leaves ? ` · left the screen ${x.leaves}×` : ''}` : 'Did not play'}</div></div>`;
+  const side = (who, x) => `<div><div class="k">${esc(who)}</div><div class="v">${x ? `${x.score}/${c.count} · ${mocks.clock(Math.min(x.seconds, c.count * 60))}` : 'Did not play'}</div>${x?.leaves ? `<div class="sub">Left the screen ${x.leaves}×</div>` : ''}</div>`;
   m.innerHTML = head + error + `<section class="card mock-card"><h3 class="mock-h">${c.mine ? (c.them ? `You challenged ${esc(c.them)}` : 'Your challenge link') : `${esc(them)} challenged you`}</h3>
       <p class="sub">${MOCK_PACKS[c.pack][0]} · ${c.count} questions · ${c.count} minutes · ${c.finished ? 'ended' : 'open until ' + fmtDateTime(c.expiresAt)}</p>
       ${c.finished ? `<div class="mock-score">${mockStatus(c)}</div>${c.started || c.mine ? `<div class="kv">${side('You', c.you)}${side(them, c.their)}</div>` : ''}`
