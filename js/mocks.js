@@ -94,7 +94,7 @@ const mocks = {
         toast(r.late ? 'Time ran out, so your answers were not counted' : 'Submitted. Results show when you have both played', r.late ? 'alert' : 'check');
         if (location.hash.startsWith('#/hub/mocks')) history.replaceState(null, '', '#/hub/mocks?c=' + r.challenge);
       } else {
-        mocks.result = { ...r, questions: run.questions };
+        mocks.result = { ...r, questions: run.questions, attempt: run.attempt };
         if (location.hash !== '#/hub/mocks') { history.replaceState(null, '', location.hash.startsWith('#/hub/mocks') ? '#/hub/mocks' : location.hash); toast('Your mock was submitted', 'check'); }
       }
     } catch (e) {
@@ -232,9 +232,21 @@ function mockResult(m, head) {
       <p class="sub">Time used: ${mocks.clock(Math.min(r.seconds, r.total * 60))}${r.leaves ? ` · left the screen ${r.leaves} time${r.leaves === 1 ? '' : 's'}` : ''}</p>
       ${r.late ? '<p class="err">Time ran out before your answers reached us, so they were not counted.</p>' : ''}
       ${hidden ? `<p class="sub">${hidden} answer${hidden === 1 ? ' is' : 's are'} hidden while a challenge using the same question is open.</p>` : ''}
-      <button type="button" class="btn btn-primary" data-action="mock-again">New mock</button></section>
+      <div class="row">${r.leaves < 2 ? mockShareBtn(r.attempt) : ''}<button type="button" class="btn btn-primary" data-action="mock-again">New mock</button></div></section>
     ${mockReview(r.questions, r.review)}`;
 }
+const mockShareBtn = (id, won) => `<button type="button" class="btn btn-ghost" data-action="mock-share" data-v="${id}">${won ? 'Share my win' : 'Share my score'}</button>`;
+/* the server writes the post; here the player only picks which cohort */
+async function mockSharePick(id) {
+  try {
+    const rooms = await hubCloud.rpc('mock_share_targets');
+    modal(`<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="msT"><div class="m-head"><h3 id="msT">Share to a cohort</h3>${xBtn}</div>
+      <div class="m-body" style="padding:0 20px 20px"><p class="sub">Posts your score under your pseudonym. Your opponent is not named.</p>
+      ${rooms.length ? `<div class="mock-opts">${rooms.map(r => `<button type="button" class="mock-opt" data-action="mock-share-to" data-v="${id}" data-room="${r.id}">${esc(r.name)}</button>`).join('')}</div>`
+        : '<p>Join a cohort first, then share from here.</p><a class="btn btn-primary" href="#/cohorts/discover">Find a cohort</a>'}</div></div>`);
+  } catch (e) { toast(hubMsg(e), 'alert'); }
+}
+
 const mockStatus = c => c.finished
   ? ({ won: 'You won', lost: 'You lost', draw: 'Draw', unplayed: 'Ended without both players' }[c.outcome] || 'Expired')
   : c.played ? 'Waiting for them' : c.started ? 'In progress' : 'Your turn';
@@ -252,12 +264,20 @@ function mockChallenge(m, head, error, id) {
         : `<p class="note">${I.shield}<span>Play in one sitting. Leaving once gives a warning; leaving twice submits.</span></p>`}
       <div class="row mock-nav">${!c.finished && !c.played ? `<button type="button" class="btn btn-primary" data-action="mock-play" data-v="${c.id}" ${mocks.busy ? 'disabled' : ''}>${c.started ? 'Continue' : c.mine ? 'Play my turn' : 'Accept and play'}</button>` : ''}
         ${link ? `<button type="button" class="btn btn-ghost" data-action="mock-copy" data-v="${c.id}">Copy challenge link</button>` : ''}
+        ${c.finished && c.started && (c.you?.leaves || 0) < 2 ? mockShareBtn(c.id, c.outcome === 'won') : ''}
         ${!c.finished ? '<button type="button" class="btn btn-ghost" data-action="mock-refresh">Refresh</button>' : ''}${back}</div></section>
     ${c.review ? mockReview(c.questions, c.review) : ''}`;
 }
 INPUTS['mock-alias'] = el => { mocks.alias = el.value; };
 Object.assign(ACTIONS, {
   'mock-challenge': () => mocks.create(),
+  'mock-share': a => mockSharePick(a.dataset.v),
+  'mock-share-to': async a => {
+    if (mocks.busy) return; mocks.busy = true;
+    try { await hubCloud.rpc('mock_share', { p_id: a.dataset.v, p_cohort: a.dataset.room }); closeModal(); toast('Posted to your cohort', 'check'); cohortCloud.load(true); }
+    catch (e) { closeModal(); toast(hubMsg(e), 'alert'); }
+    mocks.busy = false;
+  },
   'mock-play': a => mocks.play(a.dataset.v),
   'mock-refresh': () => { mocks.view = null; mocks.err = ''; render(); },
   'mock-home': () => { mocks.view = null; mocks.err = ''; mocks.listAt = 0; nav('#/hub/mocks'); },
