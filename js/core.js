@@ -345,7 +345,7 @@ function productionState(s) {
   Object.assign(s, { account: null, cloud: { lastMerge: null }, ...seedCohorts(),
     hubItems: [], hubSubs: subs.filter(localDraft), hubLog: [], reports: [], audit: [],
     photos: {}, aliasHistory: {}, reservedAliases: [], library: [], featured: [],
-    feedback: [], flags: { library: true }, myPhoto: '', photoLog: [] });
+    feedback: [], flags: { library: true, mocks: false }, myPhoto: '', photoLog: [] });
 }
 function stateToPersist() {
   if (CONFIG.demo) return S;
@@ -399,7 +399,7 @@ function v6Defaults(s) {
   s.photos = s.photos || seedPhotos();
   s.aliasHistory = s.aliasHistory || seedAliasHistory();
   s.reservedAliases = s.reservedAliases || [];
-  s.flags = { library: true, ...(s.flags || {}) };
+  s.flags = { library: true, mocks: false, ...(s.flags || {}) };
   s.library = s.library || seedLibrary();
   s.importBatches = s.importBatches || [];
   s.featured = s.featured || (CONFIG.demo ? ['h-story1', 'h-story2', 'h-story3'] : []);
@@ -435,7 +435,7 @@ const route = () => {
   }
   if (top === 'hub') {
     if (h[1] === 'item' && h[2]) return { p: 'hub', v: 'item', id: h[2], q };
-    return { p: 'hub', v: ['submit', 'mine'].includes(h[1]) ? h[1] : 'browse', q };
+    return { p: 'hub', v: ['submit', 'mine', 'mocks'].includes(h[1]) ? h[1] : 'browse', q };
   }
   if (top === 'messages') return { p: 'cohorts', v: 'messages', id: h[1] || null, q };
   if (top === 'notifications') return { p: 'cohorts', v: 'notifications', q };
