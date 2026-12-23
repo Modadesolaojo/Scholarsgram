@@ -186,7 +186,7 @@ function renderHub(r) {
     if (r.v !== 'submit') { hubCloud.loadItems(); hubCloud.loadMine(); }
     else if (r.q.get('edit') && !S.hubSubs.some(s => s.id === r.q.get('edit'))) hubCloud.loadMine();
   }
-  if (r.v === 'mocks') return renderMocks();
+  if (r.v === 'mocks') return renderMocks(r);
   if (r.v === 'item') return renderHubItem(r);
   if (r.v === 'submit') return renderHubSubmit(r);
   if (r.v === 'mine') return renderHubMine(r);

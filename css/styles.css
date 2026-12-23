@@ -1457,3 +1457,5 @@ mark.pii{background:var(--rose-soft);color:var(--rose);border-radius:4px;padding
 .mock-nav{margin-top:18px}
 .mock-score{font-size:40px;font-weight:800}
 .mock-score small{font-size:20px;color:var(--muted)}
+.mock-h{margin:0 0 4px;font-size:17px}
+.mock-go{margin-top:10px}

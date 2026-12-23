@@ -1,5 +1,5 @@
 /* =====================================================================
-   ScholarsGram v6 · mocks.js — BETA graduate trainee mocks (solo).
+   ScholarsGram v6 · mocks.js — BETA graduate trainee mocks: solo and challenges.
    Questions, scoring and the leave count live in Supabase (mock_* RPCs).
    Leaving the screen: one warning, then the mock is submitted. A website can
    only detect this, not block it, and cannot see screen sharing.
@@ -12,6 +12,7 @@ const MOCK_SECTIONS = { numerical: 'Numerical', verbal: 'Verbal', logical: 'Logi
 
 const mocks = {
   pack: 'gt_general', size: 20, run: null, result: null, busy: false, err: '', away: false, timer: null,
+  alias: '', list: null, listAt: 0, view: null,
   owner: () => (typeof AUTH_SERVICE !== 'undefined' && AUTH_SERVICE.user?.id) || S.account?.id || null,
   save() {
     try { mocks.run ? sessionStorage.setItem(MOCK_KEY, JSON.stringify(mocks.run)) : sessionStorage.removeItem(MOCK_KEY); } catch { /* kept in memory */ }
@@ -19,7 +20,8 @@ const mocks = {
   /* drop another account's attempt, and pick ours back up after a reload */
   sync() {
     const me = mocks.owner();
-    if (mocks.run && mocks.run.owner !== me) { mocks.stop(); mocks.result = null; }
+    if (mocks.who !== me) { mocks.who = me; Object.assign(mocks, { alias: '', list: null, listAt: 0, view: null, result: null }); }
+    if (mocks.run && mocks.run.owner !== me) mocks.stop();
     if (mocks.run || !me) return;
     try {
       const saved = JSON.parse(sessionStorage.getItem(MOCK_KEY));
@@ -48,13 +50,53 @@ const mocks = {
     } catch (e) { mocks.err = hubMsg(e); }
     mocks.busy = false; render();
   },
+  /* start or resume my side of a challenge */
+  async play(id) {
+    if (mocks.busy || mocks.run) return;
+    mocks.busy = true; mocks.err = ''; render();
+    try {
+      const d = await hubCloud.rpc('mock_challenge_play', { p_id: id });
+      mocks.run = { owner: mocks.owner(), attempt: d.attempt, challenge: id, questions: d.questions, answers: {}, i: 0, leaves: d.leaves, endsAt: Date.now() + d.secondsLeft * 1000 };
+      mocks.save(); mocks.tick(); mocks.view = null; mocks.listAt = 0;
+    } catch (e) { mocks.err = hubMsg(e); }
+    mocks.busy = false; render();
+    if (mocks.run && mocks.run.leaves >= 2) mocks.submit();
+  },
+  async create() {
+    if (mocks.busy) return;
+    mocks.busy = true; mocks.err = ''; render();
+    try {
+      const c = await hubCloud.rpc('mock_challenge_create', { p_pack: mocks.pack, p_count: mocks.size, p_alias: mocks.alias.trim() || null });
+      mocks.alias = ''; mocks.listAt = 0; mocks.busy = false; nav('#/hub/mocks?c=' + c.id); return;
+    } catch (e) { mocks.err = hubMsg(e); }
+    mocks.busy = false; render();
+  },
+  async loadList() {
+    if (Date.now() - mocks.listAt < 30000) return;
+    mocks.listAt = Date.now(); const me = mocks.who;
+    try { const list = await hubCloud.rpc('mock_challenge_list'); if (me !== mocks.who) return; const changed = JSON.stringify(list) !== JSON.stringify(mocks.list); mocks.list = list; if (changed && !mocks.run && route().v === 'mocks') render(); }
+    catch { /* pseudonym missing or offline: the create button explains why */ }
+  },
+  async open(id) {
+    const view = mocks.view = { id, data: null, err: '' };
+    try { view.data = await hubCloud.rpc('mock_challenge_get', { p_id: id }); }
+    catch (e) { view.err = hubMsg(e); }
+    if (mocks.view === view && !mocks.run && route().v === 'mocks') render();
+  },
   async submit() {
     const run = mocks.run; if (!run || mocks.busy) return;
     mocks.busy = true; mocks.err = ''; closeModal(); render();
     try {
       const r = await hubCloud.rpc('mock_submit', { p_attempt: run.attempt, p_answers: run.answers });
-      mocks.result = { ...r, questions: run.questions }; mocks.stop();
-      if (location.hash !== '#/hub/mocks') toast('Your mock was submitted', 'check');
+      mocks.stop();
+      if (r.challenge) {
+        mocks.view = null; mocks.listAt = 0;
+        toast(r.late ? 'Time ran out, so your answers were not counted' : 'Submitted. Results show when you have both played', r.late ? 'alert' : 'check');
+        if (location.hash.startsWith('#/hub/mocks')) history.replaceState(null, '', '#/hub/mocks?c=' + r.challenge);
+      } else {
+        mocks.result = { ...r, questions: run.questions };
+        if (location.hash !== '#/hub/mocks') { history.replaceState(null, '', location.hash.startsWith('#/hub/mocks') ? '#/hub/mocks' : location.hash); toast('Your mock was submitted', 'check'); }
+      }
     } catch (e) {
       mocks.err = hubMsg(e);
       if (/already submitted|No mock found/.test(mocks.err)) { const msg = mocks.err; mocks.stop(); mocks.err = msg; }
@@ -76,12 +118,13 @@ const mocks = {
 document.addEventListener('visibilitychange', () => document.hidden ? mocks.leave() : mocks.back());
 window.addEventListener('blur', () => mocks.leave());
 window.addEventListener('focus', () => mocks.back());
-window.addEventListener('hashchange', () => { if (location.hash !== '#/hub/mocks') mocks.leave(); else mocks.back(); });
+window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/hub/mocks')) mocks.leave(); else mocks.back(); });
 
 const mocksVisible = () => betaOn('mocks');
 
-function renderMocks() {
+function renderMocks(r) {
   const m = $('#main'); mocks.sync();
+  const link = r?.q.get('c');
   const head = `<button type="button" class="back" data-nav="#/hub">${I.back}Hub</button><div class="lib-head"><div class="grow"><h2>Graduate trainee mocks ${betaTag('mocks')}</h2>
     <p class="sub">Timed practice questions written for ScholarsGram. Not affiliated with any employer.</p></div></div>`;
   const note = (msg, btn = '') => { m.innerHTML = head + `<div class="callout c-gold">${I.lock}<div class="grow">${msg}${btn}</div></div>`; };
@@ -92,13 +135,22 @@ function renderMocks() {
   if (!inBeta()) return note('Join the beta from your account to take mocks.', acct('Open account'));
   const error = mocks.err ? `<div class="callout c-rose" role="alert">${I.alert}<div class="grow">${esc(mocks.err)}</div></div>` : '';
   if (mocks.run) return mockQuestion(m, error);
+  if (link) return mockChallenge(m, head, error, link);
+  mocks.view = null;
   if (mocks.result) return mockResult(m, head);
+  mocks.loadList();
   const pick = (action, value, on, label, sub = '') => `<button type="button" class="mock-pick ${on ? 'on' : ''}" aria-pressed="${on}" data-action="${action}" data-v="${value}"><b>${label}</b>${sub ? `<span>${sub}</span>` : ''}</button>`;
   m.innerHTML = head + error + `<section class="card mock-card">
     <div class="mini-label">Choose a mock</div><div class="mock-picks">${Object.entries(MOCK_PACKS).map(([k, [l, s]]) => pick('mock-pack', k, mocks.pack === k, l, s)).join('')}</div>
     <div class="mini-label">Number of questions</div><div class="mock-picks four">${MOCK_SIZES.map(n => pick('mock-size', n, mocks.size === n, n, n + ' min')).join('')}</div>
     <p class="note">${I.shield}<span>Stay on this screen. Leaving once gives a warning; leaving twice submits your mock.</span></p>
-    <button type="button" class="btn btn-primary" data-action="mock-start" ${mocks.busy ? 'disabled' : ''}>${mocks.busy ? 'Starting…' : 'Start mock'}</button></section>`;
+    <button type="button" class="btn btn-primary" data-action="mock-start" ${mocks.busy ? 'disabled' : ''}>${mocks.busy ? 'Starting…' : 'Start mock'}</button></section>
+    <section class="card mock-card"><h3 class="mock-h">Challenge someone</h3><p class="sub">Same mock and size as chosen above. You both have 48 hours. Higher score wins; faster time breaks a tie.</p>
+      <label class="lbl" for="mockAlias">Their pseudonym <span class="opt">leave empty to get a link</span></label>
+      <input id="mockAlias" class="field" maxlength="24" autocomplete="off" data-input="mock-alias" value="${esc(mocks.alias)}">
+      <button type="button" class="btn btn-ghost mock-go" data-action="mock-challenge" ${mocks.busy ? 'disabled' : ''}>Create challenge</button></section>
+    ${mocks.list?.length ? `<section class="card mock-card"><h3 class="mock-h">Your challenges</h3>${mocks.list.map(c => `<div class="set-row"><div><div class="lb">${esc(c.them || 'Waiting for someone')}</div>
+      <div class="ds">${MOCK_PACKS[c.pack][0]} · ${c.count} questions · ${mockStatus(c)}</div></div><a class="btn btn-ghost btn-sm" href="#/hub/mocks?c=${c.id}">Open</a></div>`).join('')}</section>` : ''}`;
 }
 // A cached client sees the plain data after the question. Keep it as the SVG's text alternative.
 function mockPrompt(q) {
@@ -168,17 +220,50 @@ function mockQuestion(m, error) {
         ${run.i < n - 1 ? `<button type="button" class="btn btn-primary" data-action="mock-go" data-v="${run.i + 1}">Next</button>` : ''}
         <button type="button" class="btn ${run.i < n - 1 ? 'btn-ghost' : 'btn-primary'}" data-action="mock-finish" ${mocks.busy ? 'disabled' : ''}>${mocks.busy ? 'Submitting…' : 'Submit'}</button></div></section>`;
 }
+function mockReview(questions, review) {
+  const by = Object.fromEntries(questions.map(q => [q.id, q]));
+  return review.map((v, i) => { const q = by[v.id], yours = v.yours === null || v.yours === undefined ? null : Number(v.yours), ok = yours === v.answer;
+    return `<section class="card mock-card"><span class="tag ${ok ? 'c-mint' : 'c-rose'}">${i + 1}. ${ok ? 'Correct' : yours === null ? 'Not answered' : 'Wrong'}</span>${mockPrompt(q)}
+      ${ok || yours === null ? '' : `<p class="sub">Your answer: ${esc(q.options[yours])}</p>`}<p><b>Answer: ${esc(q.options[v.answer])}</b></p><p class="sub">${esc(v.explanation)}</p></section>`; }).join('');
+}
 function mockResult(m, head) {
-  const r = mocks.result, by = Object.fromEntries(r.questions.map(q => [q.id, q]));
+  const r = mocks.result, hidden = r.total - r.review.length;
   m.innerHTML = head + `<section class="card mock-card"><div class="mock-score">${r.score}<small>/${r.total}</small></div>
       <p class="sub">Time used: ${mocks.clock(Math.min(r.seconds, r.total * 60))}${r.leaves ? ` · left the screen ${r.leaves} time${r.leaves === 1 ? '' : 's'}` : ''}</p>
       ${r.late ? '<p class="err">Time ran out before your answers reached us, so they were not counted.</p>' : ''}
+      ${hidden ? `<p class="sub">${hidden} answer${hidden === 1 ? ' is' : 's are'} hidden while a challenge using the same question is open.</p>` : ''}
       <button type="button" class="btn btn-primary" data-action="mock-again">New mock</button></section>
-    ${r.review.map((v, i) => { const q = by[v.id], yours = v.yours === null || v.yours === undefined ? null : Number(v.yours), ok = yours === v.answer;
-      return `<section class="card mock-card"><span class="tag ${ok ? 'c-mint' : 'c-rose'}">${i + 1}. ${ok ? 'Correct' : yours === null ? 'Not answered' : 'Wrong'}</span>${mockPrompt(q)}
-        ${ok || yours === null ? '' : `<p class="sub">Your answer: ${esc(q.options[yours])}</p>`}<p><b>Answer: ${esc(q.options[v.answer])}</b></p><p class="sub">${esc(v.explanation)}</p></section>`; }).join('')}`;
+    ${mockReview(r.questions, r.review)}`;
 }
+const mockStatus = c => c.finished
+  ? ({ won: 'You won', lost: 'You lost', draw: 'Draw', unplayed: 'Ended without both players' }[c.outcome] || 'Expired')
+  : c.played ? 'Waiting for them' : c.started ? 'In progress' : 'Your turn';
+function mockChallenge(m, head, error, id) {
+  if (mocks.view?.id !== id) mocks.open(id);
+  const back = '<button type="button" class="btn btn-ghost" data-action="mock-home">All mocks</button>';
+  const v = mocks.view, c = v?.data;
+  if (!c) { m.innerHTML = head + `<section class="card mock-card">${v?.err ? `<p>${esc(v.err)}</p>${back}` : pageLoader('Loading…')}</section>`; return; }
+  const them = c.them || 'your opponent', link = !c.finished && c.mine && !c.theyPlayed;
+  const side = (who, x) => `<div><div class="k">${esc(who)}</div><div class="v">${x ? `${x.score}/${c.count} · ${mocks.clock(Math.min(x.seconds, c.count * 60))}${x.leaves ? ` · left the screen ${x.leaves}×` : ''}` : 'Did not play'}</div></div>`;
+  m.innerHTML = head + error + `<section class="card mock-card"><h3 class="mock-h">${c.mine ? (c.them ? `You challenged ${esc(c.them)}` : 'Your challenge link') : `${esc(them)} challenged you`}</h3>
+      <p class="sub">${MOCK_PACKS[c.pack][0]} · ${c.count} questions · ${c.count} minutes · ${c.finished ? 'ended' : 'open until ' + fmtDateTime(c.expiresAt)}</p>
+      ${c.finished ? `<div class="mock-score">${mockStatus(c)}</div>${c.started || c.mine ? `<div class="kv">${side('You', c.you)}${side(them, c.their)}</div>` : ''}`
+        : c.played ? `<p>Your answers are in. Scores and answers show once ${esc(them)} has played or the time is up.</p>`
+        : `<p class="note">${I.shield}<span>Play in one sitting. Leaving once gives a warning; leaving twice submits.</span></p>`}
+      <div class="row mock-nav">${!c.finished && !c.played ? `<button type="button" class="btn btn-primary" data-action="mock-play" data-v="${c.id}" ${mocks.busy ? 'disabled' : ''}>${c.started ? 'Continue' : c.mine ? 'Play my turn' : 'Accept and play'}</button>` : ''}
+        ${link ? `<button type="button" class="btn btn-ghost" data-action="mock-copy" data-v="${c.id}">Copy challenge link</button>` : ''}
+        ${!c.finished ? '<button type="button" class="btn btn-ghost" data-action="mock-refresh">Refresh</button>' : ''}${back}</div></section>
+    ${c.review ? mockReview(c.questions, c.review) : ''}`;
+}
+INPUTS['mock-alias'] = el => { mocks.alias = el.value; };
 Object.assign(ACTIONS, {
+  'mock-challenge': () => mocks.create(),
+  'mock-play': a => mocks.play(a.dataset.v),
+  'mock-refresh': () => { mocks.view = null; mocks.err = ''; render(); },
+  'mock-home': () => { mocks.view = null; mocks.err = ''; mocks.listAt = 0; nav('#/hub/mocks'); },
+  'mock-copy': async a => { const url = location.origin + location.pathname + '#/hub/mocks?c=' + a.dataset.v;
+    try { await navigator.clipboard.writeText(url); toast('Link copied', 'check'); }
+    catch { modal(`<div class="modal narrow" role="dialog" aria-modal="true" aria-label="Challenge link"><div class="m-body" style="padding:24px 20px"><input class="field" readonly value="${esc(url)}" aria-label="Challenge link"></div><div class="m-foot"><button type="button" class="btn btn-ghost" data-action="close">Close</button></div></div>`); } },
   'mock-pack': a => { mocks.pack = a.dataset.v; render(); },
   'mock-size': a => { mocks.size = Number(a.dataset.v); render(); },
   'mock-start': () => mocks.start(),
