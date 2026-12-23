@@ -186,6 +186,7 @@ function renderHub(r) {
     if (r.v !== 'submit') { hubCloud.loadItems(); hubCloud.loadMine(); }
     else if (r.q.get('edit') && !S.hubSubs.some(s => s.id === r.q.get('edit'))) hubCloud.loadMine();
   }
+  if (r.v === 'mocks') return renderMocks();
   if (r.v === 'item') return renderHubItem(r);
   if (r.v === 'submit') return renderHubSubmit(r);
   if (r.v === 'mine') return renderHubMine(r);
@@ -205,7 +206,7 @@ function renderHub(r) {
       <p class="page-sub">Opportunities, events and stories from the community, reviewed before they're published.</p></div>
       <a class="btn btn-primary" href="#/hub/submit">${I.plus}Submit</a></div>
     ${live ? `<a class="live-banner" href="#/hub/item/${live.id}"><span class="hub-ico c-rose">${I.live}</span><span class="grow"><span class="live-pill">Live now</span><span class="t" style="display:block">${esc(live.title)}</span></span>${live.regUrl ? '<span class="btn btn-ghost btn-sm">Join</span>' : ''}</a>` : ''}
-    <div class="toolbar" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" aria-selected="${tab === k}" class="chip ${tab === k ? 'on' : ''}" data-action="hub-tab" data-t="${k}">${l}<span class="cnt">${counts[k]}</span></button>`).join('')}</div>
+    <div class="toolbar" role="tablist">${mocksVisible() ? `<button type="button" class="chip" data-nav="#/hub/mocks">GT mocks</button>` : ''}${tabs.map(([k, l]) => `<button type="button" role="tab" aria-selected="${tab === k}" class="chip ${tab === k ? 'on' : ''}" data-action="hub-tab" data-t="${k}">${l}<span class="cnt">${counts[k]}</span></button>`).join('')}</div>
     <div class="filters"><label class="search-in">${I.search}<input type="search" data-input="hub-q" value="${esc(UI.hubQ || '')}" placeholder="Search the Hub" aria-label="Search the Hub"></label>
       <select class="sel" data-change="hub-sort" aria-label="Sort"><option value="closing" ${sort === 'closing' ? 'selected' : ''}>Closing soon</option><option value="newest" ${sort === 'newest' ? 'selected' : ''}>Newest</option></select></div>
       ${tab === 'library' ? libraryView() : loadError ? errorBox('The Hub could not load. Check your connection and try again.', 'retry-hub') : tab === 'story' ? (L.length ? `<div class="story-grid">${L.map((it, i) => storyCard(it, i % 6)).join('')}</div><div class="story-cta">${mascotSVG({ size: 64, mood: 'happy' })}<div><b>Did ScholarsGram help you?</b><div class="sub">Share your story. It could be what gets someone else through.</div></div><a class="btn btn-primary btn-sm" href="#/hub/submit?type=story">${I.award}Share your story</a></div>` : emptyBox('award', 'No stories yet. Be the first to share one.<div style="margin-top:12px"><a class="btn btn-primary btn-sm" href="#/hub/submit?type=story">Share your story</a></div>', 'No stories yet'))

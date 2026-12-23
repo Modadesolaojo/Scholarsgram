@@ -10,7 +10,8 @@
    just a clean, consented dataset (review_corpus) with an admin JSONL export.
    ===================================================================== */
 
-const BETA_FEATURES = { library: { label: 'Winning documents library', blurb: 'CVs, essays and statements that worked, with outcomes. Read-only.' } };
+const BETA_FEATURES = { library: { label: 'Winning documents library', blurb: 'CVs, essays and statements that worked, with outcomes. Read-only.' },
+  mocks: { label: 'Graduate trainee mocks', blurb: 'Timed practice tests for graduate trainee assessments.' } };
 const LIB_TYPES = ['CV', 'Essay', 'SOP', 'Cover letter'];
 const LIB_OUTCOMES = [['accepted', 'Accepted', 'c-mint'], ['offer', 'Offer', 'c-mint'], ['shortlisted', 'Shortlisted', 'c-gold'], ['rejected', 'Rejected', 'c-rose']];
 const LIB_MAX = 5 * 1024 * 1024;
@@ -22,7 +23,7 @@ const betaCloud = {
   async loadFlags(force) {
     if (!hubCloud.client() || betaCloud.busy || (!force && Date.now() - betaCloud.at < 60000)) return;
     betaCloud.busy = true; betaCloud.at = Date.now();
-    try { const f = await hubCloud.rpc('flags_get'); const before = JSON.stringify(S.flags); S.flags = { library: true, ...f }; if (before !== JSON.stringify(S.flags)) render(); }
+    try { const f = await hubCloud.rpc('flags_get'); const before = JSON.stringify(S.flags); S.flags = { library: true, mocks: false, ...f }; if (before !== JSON.stringify(S.flags)) render(); }
     catch { /* keep the last known switches; retried in a minute */ }
     betaCloud.busy = false;
   }
