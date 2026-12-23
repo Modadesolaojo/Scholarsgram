@@ -69,3 +69,39 @@ test('chart fits the question and remains readable in review', async ({ page, co
   await expect(chart).toBeVisible();
   await expect(chart.locator('rect')).toHaveCount(4);
 });
+
+test('challenge: create, play, wait, then see the result', async ({ page, context }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await open(page, context);
+  await page.evaluate(() => {
+    const solo = hubCloud.rpc;
+    const c = { id: 'c1', pack: 'gt_general', count: 10, mine: true, them: 'QuietKite', expiresAt: Date.now() + 1e8, finished: false, played: false, started: false, theyPlayed: false };
+    window.challenge = c;
+    hubCloud.rpc = async (name, args) => {
+      if (name === 'mock_challenge_list') return [];
+      if (name === 'mock_challenge_create') { window.sent = args; return c; }
+      if (name === 'mock_challenge_get') return { ...c };
+      if (name === 'mock_challenge_play') { const d = await solo('mock_start', { p_count: 10 }); return { ...d, leaves: 0, secondsLeft: 600 }; }
+      if (name === 'mock_submit') { Object.assign(c, { played: true, started: true }); return { challenge: 'c1', total: 10, seconds: 30, leaves: 0, late: false }; }
+      return solo(name, args);
+    };
+  });
+  await page.fill('#mockAlias', 'QuietKite');
+  await page.click('[data-action="mock-size"][data-v="10"]');
+  await expect(page.locator('#mockAlias')).toHaveValue('QuietKite');
+  await page.click('[data-action="mock-challenge"]');
+  await expect(page.getByText('You challenged QuietKite')).toBeVisible();
+  expect(await page.evaluate(() => window.sent.p_alias)).toBe('QuietKite');
+  await page.click('[data-action="mock-play"]');
+  await page.click('.mock-opt >> nth=0');
+  await page.click('[data-action="mock-finish"]');
+  await page.click('[data-action="confirm-ok"]');
+  await expect(page.getByText('Your answers are in')).toBeVisible();
+  await expect(page.locator('.mock-score')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/challenge-waiting.png' });
+  await page.evaluate(() => Object.assign(window.challenge, { finished: true, outcome: 'won', you: { score: 8, seconds: 30, leaves: 0 }, their: { score: 6, seconds: 50, leaves: 1 }, questions: [], review: [] }));
+  await page.evaluate(() => { mocks.view = null; render(); });
+  await expect(page.locator('.mock-score')).toHaveText('You won');
+  await page.screenshot({ path: 'test-results/challenge-won.png' });
+  expect(errors).toEqual([]);
+});
