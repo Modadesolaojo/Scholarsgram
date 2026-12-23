@@ -268,9 +268,44 @@ function mockChallenge(m, head, error, id) {
         ${!c.finished ? '<button type="button" class="btn btn-ghost" data-action="mock-refresh">Refresh</button>' : ''}${back}</div></section>
     ${c.review ? mockReview(c.questions, c.review) : ''}`;
 }
+/* ---------- challenge from a chat ---------- */
+const MOCK_LINK = /https?:\/\/[^\s<]*#\/hub\/mocks\?c=([0-9a-f-]{36})/;
+const mockDmButton = () => mocksVisible() && signedIn() && inBeta()
+  ? `<button type="button" class="icon-btn" data-action="mock-dm" aria-label="Challenge to a mock" title="Challenge to a mock">${I.bolt}</button>` : '';
+/* a challenge link in a message opens inside the app */
+function mockDmBody(body) {
+  const hit = MOCK_LINK.exec(body || '');
+  if (!hit) return fmt(body);
+  return `${fmt(body.replace(hit[0], '').trim())}<a class="mock-dm-link" href="#/hub/mocks?c=${hit[1]}">${I.bolt}Open challenge</a>`;
+}
+function mockDmModal() {
+  const c = curConv(); if (!c) return;
+  const pick = (action, v, on, label, sub) => `<button type="button" class="mock-pick ${on ? 'on' : ''}" aria-pressed="${on}" data-action="${action}" data-v="${v}"><b>${label}</b><span>${sub}</span></button>`;
+  modal(`<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="mdT"><div class="m-head"><h3 id="mdT">Challenge ${esc(c.peer)}</h3>${xBtn}</div>
+    <div class="m-body" style="padding:0 20px 20px"><div class="mock-picks">${Object.entries(MOCK_PACKS).map(([k, [l, s]]) => pick('mock-dm-pack', k, mocks.pack === k, l, s)).join('')}</div>
+      <div class="mock-picks four">${MOCK_SIZES.map(n => pick('mock-dm-size', n, mocks.size === n, n, n + ' min')).join('')}</div>
+      <p class="sub">You both have 48 hours. They need to be in the beta to play.</p>
+      <button type="button" class="btn btn-primary" data-action="mock-dm-send">${I.bolt}Send challenge</button></div></div>`);
+}
+async function mockDmSend() {
+  const c = curConv(); if (!c || mocks.busy) return;
+  mocks.busy = true;
+  try {
+    const x = await hubCloud.rpc('mock_challenge_create', { p_pack: mocks.pack, p_count: mocks.size, p_alias: c.peer });
+    mocks.listAt = 0; closeModal();
+    const link = location.origin + location.pathname + '#/hub/mocks?c=' + x.id;
+    const sent = await dm.send(c.id, `I challenge you to a ${MOCK_PACKS[mocks.pack][0]} mock, ${mocks.size} questions. ${link}`);
+    if (sent) dmRefresh(); else toast('Challenge created, but the message did not send. Copy the link from GT mocks.', 'alert');
+  } catch (e) { closeModal(); toast(hubMsg(e), 'alert'); }
+  mocks.busy = false;
+}
 INPUTS['mock-alias'] = el => { mocks.alias = el.value; };
 Object.assign(ACTIONS, {
   'mock-challenge': () => mocks.create(),
+  'mock-dm': () => mockDmModal(),
+  'mock-dm-pack': a => { mocks.pack = a.dataset.v; mockDmModal(); },
+  'mock-dm-size': a => { mocks.size = Number(a.dataset.v); mockDmModal(); },
+  'mock-dm-send': () => mockDmSend(),
   'mock-share': a => mockSharePick(a.dataset.v),
   'mock-share-to': async a => {
     if (mocks.busy) return; mocks.busy = true;
