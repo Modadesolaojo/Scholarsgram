@@ -105,3 +105,26 @@ test('challenge: create, play, wait, then see the result', async ({ page, contex
   await page.screenshot({ path: 'test-results/challenge-won.png' });
   expect(errors).toEqual([]);
 });
+
+test('share a score to a cohort', async ({ page, context }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await open(page, context);
+  await page.evaluate(() => {
+    const solo = hubCloud.rpc;
+    cohortCloud.load = () => {};
+    hubCloud.rpc = async (name, args) => {
+      if (name === 'mock_share_targets') return [{ id: 'room1', name: 'Graduate trainees 2027' }];
+      if (name === 'mock_share') { window.shared = args; return null; }
+      return solo(name, args);
+    };
+  });
+  await page.click('[data-action="mock-size"][data-v="10"]');
+  await page.click('[data-action="mock-start"]');
+  await page.click('[data-action="mock-finish"]');
+  await page.click('[data-action="confirm-ok"]');
+  await page.click('[data-action="mock-share"]');
+  await page.click('text=Graduate trainees 2027');
+  await expect(page.getByText('Posted to your cohort')).toBeVisible();
+  expect(await page.evaluate(() => window.shared)).toEqual({ p_id: 'a1', p_cohort: 'room1' });
+  expect(errors).toEqual([]);
+});
