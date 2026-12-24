@@ -634,7 +634,7 @@ function msgsHTML(c) {
         <div class="bub ${m.deleted ? 'deleted' : ''}" role="button" tabindex="0" data-action="dm-sel" data-id="${m.id}" aria-label="${mine ? 'Your message' : esc(c.peer) + ' message'}. Activate for options. Double tap to love.">
           ${m.deleted ? (mine ? 'You unsent a message' : 'Message unsent') : `${q ? `<span class="quote"><b>${q.from === '@me' ? 'You' : esc(c.peer)}</b>${esc(q.deleted ? 'Message unsent' : q.shared ? 'Shared post' : q.body)}</span>` : ''}
           ${m.shared ? (sp ? `<span class="shared" data-open="${sp.id}"><span class="k">${esc(opp(sp.cohort).name)}</span><span class="st2" style="display:block">${esc(sp.title)}</span><span class="sub">${esc(sp.anon ? 'Anonymous' : nameOf(sp))} · ${kfmt(sp.reactions.helped)} helped</span></span>` : '<span class="shared"><span class="sub">This post is no longer available</span></span>') : ''}
-          ${fmt(m.body)}${m.edited ? '<span class="ed">edited</span>' : ''}<span class="mt">${clock(m.at)}</span>`}</div>
+          ${mockDmBody(m.body)}${m.edited ? '<span class="ed">edited</span>' : ''}<span class="mt">${clock(m.at)}</span>`}</div>
         ${!mine && !m.deleted && SCAM_RX.test(m.body) ? `<div class="warn-msg">${I.alert}<span>This looks like a scam. ScholarsGram never charges for admissions or scholarships. Don't share contact details or pay anyone.</span></div>` : ''}
         ${rx.length ? `<div class="rx">${rx.map(([k, v]) => `<button type="button" class="${v.includes('@me') ? 'mine' : ''}" data-action="dm-react" data-id="${m.id}" data-k="${k}" aria-label="${v.length} reaction">${I[k]}${v.length > 1 ? v.length : ''}</button>`).join('')}</div>` : ''}
         ${mine && lastMine && m.id === lastMine.id && c.status !== 'request_out' ? `<div class="rcpt">${m.status === 'sent' ? I.check + 'Sent' : m.status === 'seen' && S.dm.receipts ? I.checks + 'Seen' : I.checks + 'Delivered'}</div>` : ''}</div></div>`;
@@ -670,6 +670,7 @@ function threadHTML(c) {
   }
   return `<header class="dt-head"><button type="button" class="icon-btn dt-back" data-nav="#/messages" aria-label="Back to conversations">${I.back}</button>
       <button type="button" class="dt-peer" data-action="profile" data-alias="${esc(c.peer)}">${avatar(c.peer)}<span class="nm"><b>${esc(c.peer)}</b><span class="dt-sub" id="dtSub">${UI.dmTyping[c.id] ? '<span class="typing-txt">typing</span>' : ctxLine(c)}</span></span></button>
+      ${c.status === 'active' ? mockDmButton() : ''}
       <div class="more-menu"><button type="button" class="icon-btn" data-action="dm-menu" aria-label="Conversation options">${I.dots}</button>${UI.dmMenu ? dmMenuHTML(c) : ''}</div></header>
     <div class="dt-msgs" id="dmMsgs" role="log" aria-live="polite">${msgsHTML(c)}</div>${bottom}`;
 }

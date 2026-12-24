@@ -128,3 +128,29 @@ test('share a score to a cohort', async ({ page, context }) => {
   expect(await page.evaluate(() => window.shared)).toEqual({ p_id: 'a1', p_cohort: 'room1' });
   expect(errors).toEqual([]);
 });
+
+test('challenge from a chat', async ({ page, context }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await open(page, context);
+  const id = '11111111-2222-3333-4444-555555555555';
+  await page.evaluate(id => {
+    hubCloud.rpc = async (name, args) => {
+      if (name === 'mock_challenge_create') { window.sent = args; return { id }; }
+      if (name === 'mock_challenge_get') return { id, pack: 'gt_general', count: 10, mine: true, them: 'QuietKite', expiresAt: Date.now() + 1e8, finished: false, played: false, started: false };
+      return [];
+    };
+    S.me = S.me || { alias: 'TestOtter' };
+    S.dm.convs = [{ id: 'cv1', peer: 'QuietKite', status: 'active', messages: [], lastReadAt: Date.now() }, ...S.dm.convs];
+    nav('#/messages/cv1');
+  }, id);
+  await page.click('[data-action="mock-dm"]');
+  await page.click('[data-action="mock-dm-size"][data-v="10"]');
+  await page.screenshot({ path: 'test-results/chat-challenge-pick.png' });
+  await page.click('[data-action="mock-dm-send"]');
+  await expect(page.locator('.mock-dm-link')).toBeVisible();
+  expect(await page.evaluate(() => window.sent)).toEqual({ p_pack: 'gt_general', p_count: 10, p_alias: 'QuietKite' });
+  await page.screenshot({ path: 'test-results/chat-challenge-sent.png' });
+  await page.click('.mock-dm-link');
+  await expect(page.getByText('You challenged QuietKite')).toBeVisible();
+  expect(errors).toEqual([]);
+});
