@@ -29,6 +29,7 @@ const mocks = {
     } catch { /* nothing to restore */ }
   },
   left: () => Math.max(0, Math.ceil((mocks.run.endsAt - Date.now()) / 1000)),
+  canAnswer: () => mocks.run && !mocks.busy && mocks.run.leaves < 2 && mocks.left() > 0,
   clock: s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`,
   tick() {
     clearInterval(mocks.timer);
@@ -41,11 +42,11 @@ const mocks = {
   },
   stop() { clearInterval(mocks.timer); mocks.run = null; mocks.err = ''; mocks.away = false; mocks.save(); },
   async start() {
-    if (mocks.busy) return;
+    if (mocks.busy || mocks.run) return;
     mocks.busy = true; mocks.err = ''; mocks.result = null; render();
     try {
       const d = await hubCloud.rpc('mock_start', { p_pack: mocks.pack, p_count: mocks.size });
-      mocks.run = { owner: mocks.owner(), attempt: d.attempt, questions: d.questions, answers: {}, i: 0, leaves: 0, endsAt: Date.now() + d.questions.length * 60000 };
+      mocks.run = { owner: mocks.owner(), attempt: d.attempt, questions: d.questions, answers: {}, i: 0, leaves: 0, endsAt: Date.parse(d.expiresAt) || Date.now() + d.questions.length * 60000 };
       mocks.save(); mocks.tick();
     } catch (e) { mocks.err = hubMsg(e); }
     mocks.busy = false; render();
@@ -63,7 +64,7 @@ const mocks = {
     if (mocks.run && mocks.run.leaves >= 2) mocks.submit();
   },
   async create() {
-    if (mocks.busy) return;
+    if (mocks.busy || mocks.run) return;
     mocks.busy = true; mocks.err = ''; render();
     try {
       const c = await hubCloud.rpc('mock_challenge_create', { p_pack: mocks.pack, p_count: mocks.size, p_alias: mocks.alias.trim() || null });
@@ -215,7 +216,7 @@ function mockQuestion(m, error) {
   const run = mocks.run, q = run.questions[run.i], n = run.questions.length, done = Object.keys(run.answers).length, s = mocks.left();
   m.innerHTML = `<div class="mock-bar"><span>Question ${run.i + 1} of ${n} · ${done} answered</span><span id="mockClock" class="mock-clock ${s <= 60 ? 'low' : ''}" role="timer">${mocks.clock(s)}</span></div>${error}
     <section class="card mock-card"><div class="mini-label">${MOCK_SECTIONS[q.section] || ''}</div>${mockPrompt(q)}
-      <div class="mock-opts" role="radiogroup" aria-label="Answers">${q.options.map((o, k) => `<button type="button" role="radio" aria-checked="${run.answers[q.id] === k}" class="mock-opt ${run.answers[q.id] === k ? 'on' : ''}" data-action="mock-answer" data-v="${k}">${esc(o)}</button>`).join('')}</div>
+      <div class="mock-opts" role="radiogroup" aria-label="Answers">${q.options.map((o, k) => `<button type="button" role="radio" ${mocks.canAnswer() ? '' : 'disabled'} aria-checked="${run.answers[q.id] === k}" class="mock-opt ${run.answers[q.id] === k ? 'on' : ''}" data-action="mock-answer" data-v="${k}">${esc(o)}</button>`).join('')}</div>
       <div class="row mock-nav"><button type="button" class="btn btn-ghost" data-action="mock-go" data-v="${run.i - 1}" ${run.i ? '' : 'disabled'}>Previous</button><span class="spacer"></span>
         ${run.i < n - 1 ? `<button type="button" class="btn btn-primary" data-action="mock-go" data-v="${run.i + 1}">Next</button>` : ''}
         <button type="button" class="btn ${run.i < n - 1 ? 'btn-ghost' : 'btn-primary'}" data-action="mock-finish" ${mocks.busy ? 'disabled' : ''}>${mocks.busy ? 'Submitting…' : 'Submit'}</button></div></section>`;
@@ -273,7 +274,7 @@ Object.assign(ACTIONS, {
   'mock-challenge': () => mocks.create(),
   'mock-share': a => mockSharePick(a.dataset.v),
   'mock-share-to': async a => {
-    if (mocks.busy) return; mocks.busy = true;
+    if (mocks.busy || mocks.run) return; mocks.busy = true;
     try { await hubCloud.rpc('mock_share', { p_id: a.dataset.v, p_cohort: a.dataset.room }); closeModal(); toast('Posted to your cohort', 'check'); cohortCloud.load(true); }
     catch (e) { closeModal(); toast(hubMsg(e), 'alert'); }
     mocks.busy = false;
@@ -287,11 +288,11 @@ Object.assign(ACTIONS, {
   'mock-pack': a => { mocks.pack = a.dataset.v; render(); },
   'mock-size': a => { mocks.size = Number(a.dataset.v); render(); },
   'mock-start': () => mocks.start(),
-  'mock-answer': a => { const run = mocks.run; if (!run) return; run.answers[run.questions[run.i].id] = Number(a.dataset.v); mocks.save(); render(); },
+  'mock-answer': a => { const run = mocks.run; if (!mocks.canAnswer()) return; run.answers[run.questions[run.i].id] = Number(a.dataset.v); mocks.save(); render(); },
   'mock-go': a => { if (!mocks.run) return; mocks.run.i = Number(a.dataset.v); mocks.save(); render(); },
   'mock-resume': () => { mocks.away = false; closeModal(); },
   'mock-finish': () => { const run = mocks.run; if (!run) return; const open = run.questions.length - Object.keys(run.answers).length;
-    if (mocks.err || !open) return void mocks.submit();
+    if (!mocks.canAnswer() || !open) return void mocks.submit();
     confirmModal({ title: 'Submit now?', body: `${open} question${open === 1 ? ' is' : 's are'} unanswered.`, ok: 'Submit' }, () => mocks.submit()); },
   'mock-again': () => { mocks.result = null; mocks.err = ''; render(); window.scrollTo({ top: 0 }); }
 });

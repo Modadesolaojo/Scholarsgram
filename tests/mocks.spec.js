@@ -128,3 +128,52 @@ test('share a score to a cohort', async ({ page, context }) => {
   expect(await page.evaluate(() => window.shared)).toEqual({ p_id: 'a1', p_cohort: 'room1' });
   expect(errors).toEqual([]);
 });
+
+test('inbox opens a direct challenge and keeps reply links intact', async ({ page, context }) => {
+  await open(page, context);
+  await page.evaluate(async () => {
+    S.me = { alias: 'Recipient', history: [] };
+    notifCloud.ok = () => true;
+    hubCloud.rpc = async name => {
+      if (name === 'notifications_list') return { unread: 1, items: [
+        { id: 'n1', challengeId: 'c1', alias: 'QuietKite', at: Date.now(), read: false },
+        { id: 'n2', postId: 'p1', alias: 'Tester', at: Date.now(), read: true }
+      ] };
+      if (name === 'mock_challenge_get') return { id: 'c1', them: 'QuietKite', count: 10, pack: 'gt_general', expiresAt: Date.now() + 3600000 };
+    };
+    await notifCloud.load(true);
+    nav('#/notifications'); render();
+  });
+  await expect(page.locator('.notif')).toHaveCount(2);
+  await page.locator('#splash').waitFor({ state: 'hidden' });
+  await page.screenshot({ path: 'test-results/inbox.png' });
+  await expect(page.locator('.notif').last()).toHaveAttribute('data-nav', '#/cohorts/post/p1');
+  await expect(page.locator('.notif').first()).toContainText('challenged you', { timeout: 1000 });
+  await page.locator('.notif').first().click();
+  await expect(page).toHaveURL(/mocks\?c=c1$/);
+  await expect(page.getByText('Accept and play')).toBeVisible();
+});
+
+test('uses server expiry and freezes answers during a slow submission', async ({ page, context }) => {
+  await open(page, context);
+  await page.evaluate(() => {
+    const rpc = hubCloud.rpc;
+    hubCloud.rpc = async (name, args) => {
+      if (name === 'mock_submit') return new Promise(resolve => { window.finishMock = () => { window.finalAnswer = args.p_answers.q0; resolve(rpc(name, args)); }; });
+      const data = await rpc(name, args);
+      if (name === 'mock_start') data.expiresAt = new Date(Date.now() + 45000).toISOString();
+      return data;
+    };
+  });
+  await page.click('[data-action="mock-start"]');
+  await expect(page.locator('#mockClock')).toHaveText(/^0:\d\d$/);
+  await page.click('.mock-opt >> nth=0');
+  await page.evaluate(() => { mocks.run.endsAt = Date.now() - 1; });
+  await expect(page.locator('.mock-opt').first()).toBeDisabled();
+  await page.evaluate(() => {
+    ACTIONS['mock-answer']({ dataset: { v: '2' } });
+    window.finishMock();
+  });
+  await expect(page.locator('.mock-score')).toBeVisible();
+  expect(await page.evaluate(() => window.finalAnswer)).toBe(0);
+});
