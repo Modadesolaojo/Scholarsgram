@@ -20,6 +20,7 @@ begin
   rep := rep || E'PASS challenge by pseudonym, no ids or emails\n';
   begin perform count(*) from public.mock_challenges; raise exception 'FAIL table readable';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; rep := rep || E'PASS table not readable\n'; end;
+  if public.notifications_list()->>'unread' <> '0' then raise exception 'FAIL sender notified'; end if;
   s := public.mock_start('gt_general', 40);
   reset role;
   select question_ids into ids from public.mock_challenges where id = cid;
@@ -41,6 +42,14 @@ begin
   c := public.mock_challenge_create('oil_gas', 10);
   reset role;
   perform set_config('request.jwt.claims', json_build_object('sub',b,'role','authenticated')::text, true); set local role authenticated;
+  r := public.notifications_list();
+  if r->>'unread' <> '1' or jsonb_array_length(r->'items') <> 1
+    or r#>>'{items,0,challengeId}' is distinct from cid::text
+    or r#>>'{items,0,alias}' is distinct from 'QaKiteOne'
+    or r::text like '%' || a || '%' then raise exception 'FAIL direct invite %', r; end if;
+  perform public.notifications_read();
+  if public.notifications_list()->>'unread' <> '0' then raise exception 'FAIL read'; end if;
+  rep := rep || E'PASS recipient gets one readable invitation\n';
   r := public.mock_challenge_play(cid);
   if public.mock_challenge_play(cid)->>'attempt' <> r->>'attempt' then raise exception 'FAIL resume'; end if;
   perform public.mock_submit((r->>'attempt')::uuid, '{}');
@@ -49,6 +58,7 @@ begin
   rep := rep || E'PASS both finished: scores, winner and answers shown\n';
   if (public.mock_challenge_get((c->>'id')::uuid)) ? 'questions' then raise exception 'FAIL link preview'; end if;
   perform public.mock_challenge_play((c->>'id')::uuid);
+  if jsonb_array_length(public.notifications_list()->'items') <> 1 then raise exception 'FAIL link notified'; end if;
   rep := rep || E'PASS link challenge can be accepted\n';
   reset role;
   insert into public.blocks (blocker_id, blocked_id)
@@ -57,6 +67,8 @@ begin
   begin perform public.mock_challenge_create('gt_general', 10, 'QaKiteTwo'); raise exception 'FAIL blocked';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; end;
   if jsonb_array_length(public.mock_challenge_list()) <> 0 then raise exception 'FAIL blocked listed'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub',b,'role','authenticated')::text, true);
+  if jsonb_array_length(public.notifications_list()->'items') <> 0 then raise exception 'FAIL blocked invite'; end if;
   rep := rep || E'PASS blocks are respected\n';
   reset role;
   raise exception 'REPORT%', E'\n' || rep;

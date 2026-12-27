@@ -4,7 +4,7 @@
    Sender: the push-send Edge Function. This file: device registration, preferences and the Activity feed.
    ===================================================================== */
 
-/* ---------- Activity (replies) ---------- */
+/* ---------- Activity (replies and direct mock invitations) ---------- */
 const notifCloud = {
   at: 0, busy: false, loaded: false, err: '', owner: null,
   ok: () => !CONFIG.demo && hubCloud.client() && signedIn() && S.account?.eligible && S.me,
@@ -18,8 +18,8 @@ const notifCloud = {
       if (rev !== AUTH_SERVICE.revision) { notifCloud.busy = false; return; }
       const before = S.notifs.filter(n => !n.read).length;
       // stored oldest first (the page shows newest first)
-      S.notifs = r.items.slice().reverse().map(n => ({ id: n.id, alias: n.alias, postId: n.postId, at: n.at, read: n.read, preview: '',
-        text: n.onComment ? 'replied to your comment' : 'replied to your post' }));
+      S.notifs = r.items.slice().reverse().map(n => ({ id: n.id, alias: n.alias, postId: n.postId, challengeId: n.challengeId, at: n.at, read: n.read, preview: '',
+        text: n.challengeId ? 'challenged you to a mock' : n.onComment ? 'replied to your comment' : 'replied to your post' }));
       notifCloud.loaded = true; notifCloud.err = '';
       if (r.unread !== before || route().v === 'notifications') renderShell(route());
     } catch (e) { notifCloud.err = hubMsg(e); }
